@@ -33,6 +33,7 @@ class PoolWorker : public ITransactionHandler, public IConnectionHandler {
     bool     failover_to_slave;
     bool     retransmit_enable;
     bool     use_pipeline;
+    bool     log_events;
     uint32_t retransmit_interval;
     uint32_t reconnect_interval;
     uint32_t trans_wait_time;
@@ -118,6 +119,7 @@ class PoolWorker : public ITransactionHandler, public IConnectionHandler {
     void runPrepared(const PGPrepareData &prepared);
     void setSearchPath(const vector<string> &search_path);
     void setReconnectErrors(const vector<string> &errors);
+    void setLogEvents(bool enable) { log_events = enable; }
 
     void runTransaction(Transaction *trans, const string &sender_id, const string &token);
     void configure(const PGWorkerConfig &e);
@@ -141,6 +143,7 @@ class PoolWorker : public ITransactionHandler, public IConnectionHandler {
     void onDisconnect(Connection *conn) override;
     void onReset(Connection *conn, bool connected) override;
     void onPQError(Connection *conn, const string &error) override;
+    bool getLogEvents() override { return log_events; }
 
     // ITransactionHandler
     void onCancel(Transaction *conn) override;

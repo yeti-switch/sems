@@ -19,10 +19,10 @@
 #include <variant>
 
 #define ERROR_CALLBACK                                                                                                 \
-    [token, sender_id](const string &error) {                                                                          \
+    [token, sender_id, log_events = log_events](const string &error) {                                                 \
         if (!sender_id.empty()) {                                                                                      \
             auto *ev = new PGResponseError(error, token);                                                              \
-            if (PostgreSQL::instance()->getLogPgEvents())                                                              \
+            if (log_events)                                                                                            \
                 DBG(pg_log::print_pg_event(ev).c_str());                                                               \
             AmSessionContainer::instance()->postEvent(sender_id, ev);                                                  \
         }                                                                                                              \
@@ -34,6 +34,7 @@ PoolWorker::PoolWorker(const std::string &name, int epollfd)
     , failover_to_slave(false)
     , retransmit_enable(false)
     , use_pipeline(false)
+    , log_events(false)
     , retransmit_interval(PG_DEFAULT_RET_INTERVAL)
     , reconnect_interval(PG_DEFAULT_REC_INTERVAL)
     , trans_wait_time(PG_DEFAULT_WAIT_TIME)
@@ -336,7 +337,7 @@ void PoolWorker::onFinish(Transaction *trans, const AmArg &result)
             if (!tr_it->sender_id.empty()) {
                 auto *ev = new PGResponse(result, tr_it->token);
 
-                if (PostgreSQL::instance()->getLogPgEvents())
+                if (log_events)
                     DBG(pg_log::print_pg_event(ev).c_str());
 
                 AmSessionContainer::instance()->postEvent(tr_it->sender_id, ev);
@@ -654,7 +655,7 @@ void PoolWorker::runTransaction(Transaction *trans, const string &sender_id, con
         if (!sender.empty()) {
             auto *ev = new PGResponseError("queue is full", token);
 
-            if (PostgreSQL::instance()->getLogPgEvents())
+            if (log_events)
                 DBG(pg_log::print_pg_event(ev).c_str());
 
             AmSessionContainer::instance()->postEvent(sender, ev);
@@ -882,7 +883,7 @@ void PoolWorker::onExpireTransaction(const TransContainer &trans)
     if (!trans.sender_id.empty()) {
         auto *ev = new PGTimeout(trans.token);
 
-        if (PostgreSQL::instance()->getLogPgEvents())
+        if (log_events)
             DBG(pg_log::print_pg_event(ev).c_str());
 
         AmSessionContainer::instance()->postEvent(trans.sender_id, ev);
@@ -899,7 +900,7 @@ void PoolWorker::onFireTransaction(const TransContainer &trans)
     if (!retransmit_enable && (!failover_to_slave || trans.currentPool == slave) && !trans.sender_id.empty()) {
         auto *ev = new PGTimeout(trans.token);
 
-        if (PostgreSQL::instance()->getLogPgEvents())
+        if (log_events)
             DBG(pg_log::print_pg_event(ev).c_str());
 
         AmSessionContainer::instance()->postEvent(trans.sender_id, ev);
@@ -918,7 +919,7 @@ void PoolWorker::onErrorTransaction(const TransContainer &trans, const string &e
     if (!retransmit_enable && (!failover_to_slave || trans.currentPool == slave) && !trans.sender_id.empty()) {
         auto *ev = new PGResponseError(error, trans.token);
 
-        if (PostgreSQL::instance()->getLogPgEvents())
+        if (log_events)
             DBG(pg_log::print_pg_event(ev).c_str());
 
         AmSessionContainer::instance()->postEvent(trans.sender_id, ev);

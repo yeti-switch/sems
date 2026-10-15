@@ -356,6 +356,8 @@ void PostgreSQL::logPgEventsSync(const AmArg &args, AmArg &ret)
     }
 
     log_pg_events = new_value;
+    for (auto &worker : workers)
+        worker.second->setLogEvents(new_value);
 
     ret = AmArg{
         { "log_pg_events", log_pg_events }
@@ -636,6 +638,7 @@ void PostgreSQL::onWorkerPoolCreate(const PGWorkerPoolCreate &e)
         worker                 = new PoolWorker(e.worker_name, epoll_fd);
         workers[e.worker_name] = worker;
         worker->init();
+        worker->setLogEvents(log_pg_events);
     }
     worker = workers[e.worker_name];
     worker->createPool(e.type, e.pool);

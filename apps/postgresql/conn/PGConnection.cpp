@@ -1,6 +1,5 @@
 #include "PGConnection.h"
 #include "log.h"
-#include "../PostgreSQL.h"
 #include "../pg_log.h"
 
 #include <cstring>
@@ -43,7 +42,7 @@ void PGConnection::check_conn()
     status                                = PQstatus(conn);
     pipe_status                           = PQpipelineStatus(conn);
 
-    if (PostgreSQL::instance()->getLogPgEvents())
+    if (handler->getLogEvents())
         DBG(pg_log::print_pg_conn_status(PQdb(conn), status, poll_status, pipe_status).c_str());
 
     switch ((int)poll_status) {
