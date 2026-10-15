@@ -132,8 +132,8 @@ void Connection::cancelTransaction()
 
 void Connection::stopTransaction()
 {
-    if (handler && cur_transaction)
-        handler->onStopTransaction(cur_transaction);
+    if (cur_transaction && cur_transaction->handler)
+        cur_transaction->handler->onStopTransaction(cur_transaction);
     cur_transaction = 0;
     delete planned;
     planned = 0;

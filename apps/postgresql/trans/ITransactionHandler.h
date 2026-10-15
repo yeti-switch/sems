@@ -16,4 +16,5 @@ struct ITransactionHandler {
     virtual void onPQError(Transaction *conn, const string &error)    = 0;
     virtual void onFinish(Transaction *conn, const AmArg &result)     = 0;
     virtual void onTuple(Transaction *conn, const AmArg &result)      = 0;
+    virtual void onStopTransaction(Transaction *trans)                = 0;
 };

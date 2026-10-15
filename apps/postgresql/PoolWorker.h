@@ -141,7 +141,6 @@ class PoolWorker : public ITransactionHandler, public IConnectionHandler {
     void onDisconnect(Connection *conn) override;
     void onReset(Connection *conn, bool connected) override;
     void onPQError(Connection *conn, const string &error) override;
-    void onStopTransaction(Transaction *trans) override;
 
     // ITransactionHandler
     void onCancel(Transaction *conn) override;
@@ -151,6 +150,7 @@ class PoolWorker : public ITransactionHandler, public IConnectionHandler {
     void onPQError(Transaction *trans, const string &error) override;
     void onFinish(Transaction *trans, const AmArg &result) override;
     void onTuple(Transaction *trans, const AmArg &result) override;
+    void onStopTransaction(Transaction *trans) override;
 
     uint64_t getActiveTasksCount();
     void     getStats(AmArg &ret);

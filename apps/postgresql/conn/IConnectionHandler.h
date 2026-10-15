@@ -4,7 +4,6 @@
 using std::string;
 
 class Connection;
-class Transaction;
 
 struct IConnectionHandler {
     enum EventType {
@@ -22,5 +21,4 @@ struct IConnectionHandler {
     virtual void onDisconnect(Connection *conn)                            = 0;
     virtual void onReset(Connection *conn, bool connected)                 = 0;
     virtual void onPQError(Connection *conn, const string &error)          = 0;
-    virtual void onStopTransaction(Transaction *trans)                     = 0;
 };

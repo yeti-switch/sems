@@ -10,6 +10,8 @@
 #include <string>
 using std::string;
 
+class Transaction;
+
 class Connection {
   protected:
     string              connection_info;
