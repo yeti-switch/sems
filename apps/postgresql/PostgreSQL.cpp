@@ -8,11 +8,9 @@
 
 #include "conn/Connection.h"
 
-#include "trans/NonTransaction.h"
-#include "trans/DbTransaction.h"
-#include "trans/PreparedTransaction.h"
 
 #include "query/QueryChain.h"
+#include "query/QueryParams.h"
 
 #include "pg_log.h"
 #include "format_helper.h"
@@ -230,23 +228,14 @@ void PostgreSQL::run()
                 stop_event.read();
                 running = false;
                 break;
-            } else {
-                for (auto &worker : workers) {
-                    if (worker.second->processEvent(p))
-                        break;
-                }
             }
         }
         checkFinished();
-        for (auto &worker : workers)
-            worker.second->applyTimer();
     } while (running);
 
-    {
-        for (auto &worker : workers)
-            delete worker.second;
-        workers.clear();
-    }
+    for (auto &worker : workers)
+        destroyWorker(worker.second);
+    workers.clear();
 
     epoll_unlink(epoll_fd);
     close(epoll_fd);
@@ -271,7 +260,7 @@ void PostgreSQL::showStats(const AmArg &, AmArg &ret)
     AmArg &wrs_arr = ret["workers"];
     for (auto &dest : workers) {
         AmArg &worker = wrs_arr[dest.first.c_str()];
-        dest.second->getStats(worker);
+        dest.second->getWorker()->getStats(worker);
     }
 }
 
@@ -284,7 +273,7 @@ void PostgreSQL::getConnectionLog(const AmArg &params, AmArg &ret)
         if (dest.first == params[0].asCStr()) {
             AmArg p = params;
             p.erase((size_t)0);
-            res = dest.second->getConnectionLog(p);
+            res = dest.second->getWorker()->getConnectionLog(p);
         }
     }
     ret = res;
@@ -329,7 +318,7 @@ void PostgreSQL::showConfig(const AmArg &, AmArg &ret)
     AmArg &wrs_arr = ret["workers"];
     for (auto &dest : workers) {
         AmArg &worker = wrs_arr[dest.first.c_str()];
-        dest.second->getConfig(worker);
+        dest.second->getWorker()->getConfig(worker);
     }
 }
 
@@ -337,7 +326,7 @@ void PostgreSQL::showRetransmit(const AmArg &params, AmArg &ret)
 {
     for (auto &dest : workers) {
         if (dest.first == params[0].asCStr()) {
-            dest.second->getRetransmits(ret);
+            dest.second->getWorker()->getRetransmits(ret);
         }
     }
 }
@@ -357,7 +346,7 @@ void PostgreSQL::logPgEventsSync(const AmArg &args, AmArg &ret)
 
     log_pg_events = new_value;
     for (auto &worker : workers)
-        worker.second->setLogEvents(new_value);
+        worker.second->getWorker()->setLogEvents(new_value);
 
     ret = AmArg{
         { "log_pg_events", log_pg_events }
@@ -459,6 +448,19 @@ void PostgreSQL::init_rpc_tree()
     reg_method(set, "logPgEvents", "enable/disable pg events logs", "", &PostgreSQL::logPgEventsAsync, this);
 }
 
+bool PostgreSQL::process_consuming(AmEvent *ev)
+{
+    PoolWorkerThread *worker = getEventWorker(ev);
+    if (!worker) {
+        process(ev);
+        return false;
+    }
+
+    // pass event ownership to the worker thread
+    worker->postEvent(ev);
+    return true;
+}
+
 void PostgreSQL::process(AmEvent *ev)
 {
     switch (ev->event_id) {
@@ -487,45 +489,10 @@ void PostgreSQL::process_postgres_event(AmEvent *ev)
         DBG(pg_log::print_pg_event(ev).c_str());
 
     switch (ev->event_id) {
-    case PGEvent::WorkerPoolCreate:
-    {
-        if (PGWorkerPoolCreate *e = dynamic_cast<PGWorkerPoolCreate *>(ev))
-            onWorkerPoolCreate(*e);
-    } break;
-    case PGEvent::WorkerConfig:
-    {
-        if (PGWorkerConfig *e = dynamic_cast<PGWorkerConfig *>(ev))
-            onWorkerConfig(*e);
-    } break;
     case PGEvent::WorkerDestroy:
     {
         if (PGWorkerDestroy *e = dynamic_cast<PGWorkerDestroy *>(ev))
             onWorkerDestroy(*e);
-    } break;
-    case PGEvent::SetSearchPath:
-    {
-        if (PGSetSearchPath *e = dynamic_cast<PGSetSearchPath *>(ev))
-            onSetSearchPath(*e);
-    }
-    case PGEvent::SimpleExecute:
-    {
-        if (PGExecute *e = dynamic_cast<PGExecute *>(ev))
-            onSimpleExecute(*e);
-    } break;
-    case PGEvent::ParamExecute:
-    {
-        if (PGParamExecute *e = dynamic_cast<PGParamExecute *>(ev))
-            onParamExecute(*e);
-    } break;
-    case PGEvent::Prepare:
-    {
-        if (PGPrepare *e = dynamic_cast<PGPrepare *>(ev))
-            onPrepare(*e);
-    } break;
-    case PGEvent::PrepareExec:
-    {
-        if (PGPrepareExec *e = dynamic_cast<PGPrepareExec *>(ev))
-            onPrepareExecute(*e);
     } break;
     case PGEvent::Result:
     {
@@ -536,16 +503,11 @@ void PostgreSQL::process_postgres_event(AmEvent *ev)
     {
         if (PGTimeout *e = dynamic_cast<PGTimeout *>(ev))
             onRpcRequestError("timeout", e->token);
-    }
+    } break;
     case PGEvent::ResultError:
     {
         if (PGResponseError *e = dynamic_cast<PGResponseError *>(ev))
             onRpcRequestError(e->error, e->token);
-    }
-    case AdditionalTypeEvent::Reset:
-    {
-        if (ResetEvent *e = dynamic_cast<ResetEvent *>(ev))
-            onReset(*e);
     } break;
     }
 }
@@ -587,22 +549,28 @@ void PostgreSQL::process_jsonrpc_request(JsonRpcRequestEvent &request)
     } break;
     case MethodExecute:
     {
-        string         worker_name = request.params[0].asCStr();
-        string         func        = request.params[1].asCStr();
-        PGQueryData    qdata(worker_name, func, false, events_queue_name, AmSession::getNewId());
-        PGParamExecute ev         = PGParamExecute(qdata, PGTransactionData(), true);
-        auto          &query_info = ev.qdata.info[0];
+        string      worker_name = request.params[0].asCStr();
+        string      func        = request.params[1].asCStr();
+        PGQueryData qdata(worker_name, func, false, events_queue_name, AmSession::getNewId());
+
+        PoolWorkerThread *worker = getWorker(qdata);
+        if (!worker)
+            break;
+
+        auto *ev         = new PGParamExecute(qdata, PGTransactionData(), true);
+        auto &query_info = ev->qdata.info[0];
         for (int i = 2; i < request.params.size(); i++)
             query_info.addParam(request.params[i]);
         rpcRequests.emplace(qdata.token, request);
-        onParamExecute(ev);
+        worker->postEvent(ev);
     } break;
     }
 }
 
-PoolWorker *PostgreSQL::getWorker(const PGQueryData &e)
+PoolWorkerThread *PostgreSQL::getWorker(const PGQueryData &e)
 {
-    if (workers.find(e.worker_name) == workers.end()) {
+    auto it = workers.find(e.worker_name);
+    if (it == workers.end()) {
         ERROR("worker %s not found", e.worker_name.c_str());
         if (!e.sender_id.empty()) {
             auto *ev = new PGResponseError("worker not found", e.token);
@@ -612,149 +580,95 @@ PoolWorker *PostgreSQL::getWorker(const PGQueryData &e)
 
             AmSessionContainer::instance()->postEvent(e.sender_id, ev);
         }
-        return 0;
+        return nullptr;
     }
-    return workers[e.worker_name];
+    return it->second;
 }
 
-bool PostgreSQL::checkQueryData(const PGQueryData &data)
+PoolWorkerThread *PostgreSQL::getWorker(const string &worker_name)
 {
-    if (data.info.empty()) {
-        auto *ev = new PGResponseError("absent query", data.token);
-
-        if (log_pg_events)
-            DBG(pg_log::print_pg_event(ev).c_str());
-
-        AmSessionContainer::instance()->postEvent(data.sender_id, ev);
-        return false;
+    auto it = workers.find(worker_name);
+    if (it == workers.end()) {
+        ERROR("worker %s not found", worker_name.c_str());
+        return nullptr;
     }
-    return true;
+    return it->second;
 }
 
-void PostgreSQL::onWorkerPoolCreate(const PGWorkerPoolCreate &e)
+/* returns worker thread to pass the event to
+ * or nullptr if event must be processed by PostgreSQL thread
+ * (or dropped if the destination worker does not exist) */
+PoolWorkerThread *PostgreSQL::getEventWorker(AmEvent *ev)
 {
-    PoolWorker *worker = 0;
-    if (workers.find(e.worker_name) == workers.end()) {
-        worker                 = new PoolWorker(e.worker_name, epoll_fd);
-        workers[e.worker_name] = worker;
-        worker->init();
-        worker->setLogEvents(log_pg_events);
-    }
-    worker = workers[e.worker_name];
-    worker->createPool(e.type, e.pool);
-}
-
-void PostgreSQL::onSimpleExecute(const PGExecute &e)
-{
-    if (!checkQueryData(e.qdata))
-        return;
-
-    PoolWorker *worker = getWorker(e.qdata);
-    if (!worker)
-        return;
-
-    IQuery *query = new QueryParams(e.qdata.info[0].query, e.qdata.info[0].single, false);
-    if (e.qdata.info.size() > 1) {
-        QueryChain *chain = new QueryChain(query);
-        for (size_t i = 1; i < e.qdata.info.size(); i++) {
-            chain->addQuery(new QueryParams(e.qdata.info[i].query, e.qdata.info[i].single, false));
+    switch (ev->event_id) {
+    case PGEvent::WorkerPoolCreate:
+        if (PGWorkerPoolCreate *e = dynamic_cast<PGWorkerPoolCreate *>(ev)) {
+            auto it = workers.find(e->worker_name);
+            return it != workers.end() ? it->second : createWorker(e->worker_name);
         }
-        query = chain;
+        break;
+    case PGEvent::WorkerConfig:
+        if (PGWorkerConfig *e = dynamic_cast<PGWorkerConfig *>(ev))
+            return getWorker(e->worker_name);
+        break;
+    case PGEvent::SetSearchPath:
+        if (PGSetSearchPath *e = dynamic_cast<PGSetSearchPath *>(ev))
+            return getWorker(e->worker_name);
+        break;
+    case PGEvent::SimpleExecute:
+        if (PGExecute *e = dynamic_cast<PGExecute *>(ev))
+            return getWorker(e->qdata);
+        break;
+    case PGEvent::ParamExecute:
+        if (PGParamExecute *e = dynamic_cast<PGParamExecute *>(ev))
+            return getWorker(e->qdata);
+        break;
+    case PGEvent::Prepare:
+        if (PGPrepare *e = dynamic_cast<PGPrepare *>(ev))
+            return getWorker(e->worker_name);
+        break;
+    case PGEvent::PrepareExec:
+        if (PGPrepareExec *e = dynamic_cast<PGPrepareExec *>(ev))
+            return getWorker(PGQueryData(e->worker_name, e->sender_id, e->token));
+        break;
+    case AdditionalTypeEvent::Reset:
+        if (ResetEvent *e = dynamic_cast<ResetEvent *>(ev))
+            return getWorker(e->worker_name);
+        break;
     }
-
-    Transaction *trans = 0;
-    if (!e.tdata.use_transaction)
-        trans = new NonTransaction(worker);
-    else
-        trans = createDbTransaction(worker, e.tdata.il, e.tdata.wp);
-
-    trans->exec(query);
-    worker->runTransaction(trans, e.qdata.sender_id, e.qdata.token);
+    return nullptr;
 }
 
-void PostgreSQL::onParamExecute(const PGParamExecute &e)
+PoolWorkerThread *PostgreSQL::createWorker(const string &worker_name)
 {
-    if (!checkQueryData(e.qdata))
-        return;
-
-    PoolWorker *worker = getWorker(e.qdata);
-    if (worker) {
-        // use preprocessed query if available
-        auto query = e.query ? e.query : preproces_PGParamExecute(e);
-
-        Transaction *trans = 0;
-        if (!e.tdata.use_transaction)
-            trans = new NonTransaction(worker);
-        else
-            trans = createDbTransaction(worker, e.tdata.il, e.tdata.wp);
-
-        trans->exec(query);
-        worker->runTransaction(trans, e.qdata.sender_id, e.qdata.token);
+    auto *worker = new PoolWorkerThread(worker_name, getWorkerQueueName(worker_name));
+    if (worker->init(log_pg_events)) {
+        ERROR("failed to init worker %s", worker_name.c_str());
+        delete worker;
+        return nullptr;
     }
+
+    workers[worker_name] = worker;
+    worker->start();
+    return worker;
 }
 
-void PostgreSQL::onPrepare(const PGPrepare &e)
+void PostgreSQL::destroyWorker(PoolWorkerThread *worker)
 {
-    PGQueryData data(e.worker_name, e.pdata.query, false, "");
-    PoolWorker *worker = getWorker(data);
-    if (worker) {
-        worker->runPrepared(e.pdata);
-    }
-}
-
-void PostgreSQL::onPrepareExecute(const PGPrepareExec &e)
-{
-    PoolWorker *worker = getWorker(PGQueryData(e.worker_name, e.sender_id, e.token));
-    if (worker) {
-        worker->runTransaction(new PreparedTransaction(e, worker), e.sender_id, e.token);
-    }
+    // stop accepting events before the thread stop
+    AmEventDispatcher::instance()->delEventQueue(worker->getQueueName());
+    worker->stop(true);
+    delete worker;
 }
 
 void PostgreSQL::onWorkerDestroy(const PGWorkerDestroy &e)
 {
     auto worker_it = workers.find(e.worker_name);
     if (worker_it != workers.end()) {
-        delete worker_it->second;
+        destroyWorker(worker_it->second);
         workers.erase(worker_it);
     } else {
         WARN("worker %s not found", e.worker_name.c_str());
-    }
-}
-
-void PostgreSQL::onWorkerConfig(const PGWorkerConfig &e)
-{
-    if (workers.find(e.worker_name) == workers.end()) {
-        ERROR("worker %s not found", e.worker_name.c_str());
-        return;
-    }
-    PoolWorker *worker = workers[e.worker_name];
-    worker->configure(e);
-}
-
-void PostgreSQL::onSetSearchPath(const PGSetSearchPath &e)
-{
-    if (workers.find(e.worker_name) == workers.end()) {
-        ERROR("worker %s not found", e.worker_name.c_str());
-        return;
-    }
-    PoolWorker *worker = workers[e.worker_name];
-    worker->setSearchPath(e.search_pathes);
-}
-
-void PostgreSQL::onReset(const ResetEvent &e)
-{
-    for (auto &dest : workers) {
-        if (dest.first == e.worker_name) {
-            if (e.type == ResetEvent::PoolTypeReset) {
-                dest.second->resetPools(e.data.type);
-            } else if (e.type == ResetEvent::FdReset) {
-                dest.second->resetConnection(e.data.fd);
-            } else if (e.type == ResetEvent::TransRemove) {
-                dest.second->removeTrans(e.data.trans_id);
-            } else {
-                dest.second->resetPools();
-            }
-        }
     }
 }
 

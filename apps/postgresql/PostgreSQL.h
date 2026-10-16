@@ -6,6 +6,7 @@
 #include <RpcTreeHandler.h>
 #include "ShutdownHandler.h"
 #include "ConnectionPool.h"
+#include "PoolWorkerThread.h"
 
 #include <string>
 #include <map>
@@ -75,7 +76,7 @@ class PostgreSQL : public AmThread,
     static PostgreSQL *_instance;
 
     AmEventFd                        stop_event;
-    map<string, PoolWorker *>        workers;
+    map<string, PoolWorkerThread *>  workers;
     map<string, JsonRpcRequestEvent> rpcRequests;
     int                              epoll_fd;
 
@@ -86,26 +87,21 @@ class PostgreSQL : public AmThread,
 
     int init();
 
-    PoolWorker *getWorker(const PGQueryData &e);
-    bool        checkQueryData(const PGQueryData &data);
+    PoolWorkerThread *getWorker(const PGQueryData &e);
+    PoolWorkerThread *getWorker(const string &worker_name);
+    PoolWorkerThread *getEventWorker(AmEvent *ev);
+    PoolWorkerThread *createWorker(const string &worker_name);
+    void              destroyWorker(PoolWorkerThread *worker);
 
-    void onWorkerPoolCreate(const PGWorkerPoolCreate &e);
-    void onSimpleExecute(const PGExecute &e);
-    void onParamExecute(const PGParamExecute &e);
-    void onPrepare(const PGPrepare &e);
-    void onPrepareExecute(const PGPrepareExec &e);
     void onWorkerDestroy(const PGWorkerDestroy &e);
-    void onWorkerConfig(const PGWorkerConfig &e);
-    void onSetSearchPath(const PGSetSearchPath &e);
-    void onReset(const ResetEvent &e);
     void onRpcRequestResponse(const PGResponse &e);
     void onRpcRequestError(const string &err, const string &token);
 
     PGBindings external_bindings;
 
+  public:
     static IQuery *preproces_PGParamExecute(const PGParamExecute &e);
 
-  public:
     PostgreSQL();
     ~PostgreSQL();
 
@@ -117,6 +113,8 @@ class PostgreSQL : public AmThread,
     int onLoad() override;
     int configure(const string &config);
     int reconfigure(const string &config);
+
+    string getWorkerQueueName(const string &worker_name) const { return events_queue_name + "/" + worker_name; }
 
     void run() override;
     void on_stop() override;
@@ -145,6 +143,7 @@ class PostgreSQL : public AmThread,
 
     void init_rpc_tree() override;
 
+    bool process_consuming(AmEvent *ev) override;
     void process(AmEvent *ev) override;
     void process_postgres_event(AmEvent *ev);
     void process_jsonrpc_request(JsonRpcRequestEvent &request);
