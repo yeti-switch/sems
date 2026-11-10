@@ -37,6 +37,7 @@ class ShutdownHandler {
     // guarded by ShutdownHandlersProcessor::mutex
     void setFinished() { finished = true; }
     void clearFinished() { finished = false; }
+    void setShutdownMode() { shutdown_mode = true; }
 
     // must be called at places where the active tasks count could be decreased
     void checkFinished();

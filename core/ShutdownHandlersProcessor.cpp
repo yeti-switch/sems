@@ -6,6 +6,8 @@
 
 #include <signal.h>
 
+#include <algorithm>
+
 void ShutdownHandlersProcessor::shutdownIfFinished()
 {
     for (auto h : handlers) {
@@ -23,6 +25,24 @@ void ShutdownHandlersProcessor::registerShutdownHandler(ShutdownHandler *handler
 {
     AmLock l(mutex);
     handlers.emplace_back(handler);
+
+    if (AmConfig.shutdown_mode)
+        handler->setShutdownMode();
+}
+
+void ShutdownHandlersProcessor::unregisterShutdownHandler(ShutdownHandler *handler)
+{
+    AmLock l(mutex);
+
+    auto it = std::find(handlers.begin(), handlers.end(), handler);
+    if (it == handlers.end())
+        return;
+
+    bool was_finished = handler->isFinished();
+    handlers.erase(it);
+
+    if (AmConfig.shutdown_mode && !was_finished)
+        shutdownIfFinished();
 }
 
 void ShutdownHandlersProcessor::onHandlerFinished(ShutdownHandler *handler)
@@ -59,6 +79,8 @@ void ShutdownHandlersProcessor::onShutdownRequested()
 
 void ShutdownHandlersProcessor::onShutdownCancelled()
 {
+    AmLock l(mutex);
+
     for (auto h : handlers) {
         h->clearFinished();
         AmSessionContainer::instance()->postEvent(h->getQueueName(),
@@ -69,6 +91,8 @@ void ShutdownHandlersProcessor::onShutdownCancelled()
 void ShutdownHandlersProcessor::getStatus(AmArg &status)
 {
     status.assertArray();
+
+    AmLock l(mutex);
     for (auto h : handlers) {
         status.push(AmArg());
         AmArg &a           = status.back();

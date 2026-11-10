@@ -18,14 +18,15 @@
 
 PoolWorkerThread::PoolWorkerThread(const string &name, const string &queue_name)
     : AmEventFdQueue(this)
-    , name(name)
-    , queue_name(queue_name)
+    , ShutdownHandler(name, queue_name)
     , epoll_fd(-1)
 {
 }
 
 PoolWorkerThread::~PoolWorkerThread()
 {
+    processor.unregisterShutdownHandler(this);
+
     // the thread is joined here, so it is safe to destroy worker from the caller thread
     worker.reset();
 
@@ -61,10 +62,11 @@ void PoolWorkerThread::run()
 {
     void              *p;
     bool               running;
-    bool               idle = true;
     struct epoll_event events[EPOLL_MAX_EVENTS];
 
     setThreadName(("pg-" + name).substr(0, THREAD_NAME_LEN - 1).c_str());
+
+    checkFinished();
 
     running = true;
     do {
@@ -93,11 +95,7 @@ void PoolWorkerThread::run()
         }
         worker->applyTimer();
 
-        // wake up main thread to let it check graceful shutdown state
-        bool was_idle = idle;
-        idle          = !worker->getActiveTasksCount();
-        if (idle && !was_idle)
-            PostgreSQL::instance()->postEvent(nullptr);
+        checkFinished();
     } while (running);
 
     DBG3("worker %s thread stopped", name.c_str());
@@ -109,7 +107,7 @@ void PoolWorkerThread::on_stop()
     join();
 }
 
-uint64_t PoolWorkerThread::getActiveTasksCount()
+uint64_t PoolWorkerThread::get_active_tasks_count()
 {
     uint64_t tasks = 0;
 
@@ -159,6 +157,10 @@ void PoolWorkerThread::process(AmEvent *ev)
     case AdditionalTypeEvent::Reset:
         if (ResetEvent *e = dynamic_cast<ResetEvent *>(ev))
             onReset(*e);
+        break;
+    case E_SYSTEM:
+        if (AmSystemEvent *e = dynamic_cast<AmSystemEvent *>(ev))
+            onSystemEvent(*e);
         break;
     default: WARN("worker %s: unexpected event %d", name.c_str(), ev->event_id);
     }
@@ -232,5 +234,17 @@ void PoolWorkerThread::onReset(const ResetEvent &e)
     case ResetEvent::FdReset:       worker->resetConnection(e.data.fd); break;
     case ResetEvent::TransRemove:   worker->removeTrans(e.data.trans_id); break;
     default:                        worker->resetPools();
+    }
+}
+
+void PoolWorkerThread::onSystemEvent(const AmSystemEvent &e)
+{
+    switch (e.sys_event) {
+    case AmSystemEvent::GracefulShutdownRequested: onShutdownRequested(); break;
+    case AmSystemEvent::GracefulShutdownCancelled: onShutdownCancelled(); break;
+    case AmSystemEvent::ServerShutdown:
+        // the thread is stopped by PostgreSQL::destroyWorker()
+        break;
+    default: break;
     }
 }

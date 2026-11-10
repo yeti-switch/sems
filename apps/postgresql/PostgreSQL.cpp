@@ -699,8 +699,5 @@ uint64_t PostgreSQL::get_active_tasks_count()
     tasks += ev_queue.size();
     m_queue.unlock();
 
-    for (const auto &w : workers)
-        tasks += w.second->getActiveTasksCount();
-
     return tasks;
 }
