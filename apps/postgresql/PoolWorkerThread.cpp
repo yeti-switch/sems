@@ -64,8 +64,7 @@ void PoolWorkerThread::run()
     bool               idle = true;
     struct epoll_event events[EPOLL_MAX_EVENTS];
 
-    // thread name is limited by 15 chars
-    setThreadName(("pg-" + name).substr(0, 15).c_str());
+    setThreadName(("pg-" + name).substr(0, THREAD_NAME_LEN - 1).c_str());
 
     running = true;
     do {

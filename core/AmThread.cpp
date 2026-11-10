@@ -69,8 +69,8 @@ void *AmThread::_start(void *_t)
 
     _this->run();
 
-    char thread_name[16];
-    pthread_getname_np(_tid, thread_name, 16);
+    char thread_name[THREAD_NAME_LEN];
+    pthread_getname_np(_tid, thread_name, sizeof(thread_name));
     DBG3("Thread %s %lu is ending", thread_name, static_cast<unsigned long>(_tid));
 
     _this->_stopped.set(true);
@@ -120,8 +120,8 @@ void AmThread::stop(bool join_afer_stop)
         return;
     }
 
-    char thread_name[16];
-    pthread_getname_np(_td, thread_name, 16);
+    char thread_name[THREAD_NAME_LEN];
+    pthread_getname_np(_td, thread_name, sizeof(thread_name));
 
     // gives the thread a chance to clean up
     DBG3("Thread %s %lu (%lu) calling on_stop, give it a chance to clean up", thread_name,

@@ -47,6 +47,9 @@ using std::string;
 
 #include "log.h"
 
+// thread name buffer size including the terminating null byte (TASK_COMM_LEN in the Linux kernel)
+#define THREAD_NAME_LEN 16
+
 using AmMutex = std::mutex;
 using AmLock  = std::lock_guard<std::mutex>;
 
