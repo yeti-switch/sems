@@ -1,4 +1,7 @@
 #include "pg_log.h"
+
+#include <log.h>
+
 #include <sstream>
 
 #define PG_LOG_PREFIX "pg_log: "
@@ -21,7 +24,7 @@ string print_prepare_data(const PGPrepareData &pd, string prefix, string margin 
 
 /* print_pg_event PGEvent */
 
-string pg_log::print_pg_event(AmEvent *ev)
+std::optional<string> pg_log::print_pg_event(AmEvent *ev)
 {
     switch (ev->event_id) {
     case PGEvent::SimpleExecute:
@@ -59,7 +62,13 @@ string pg_log::print_pg_event(AmEvent *ev)
             return print_pg_event(*e, PG_LOG_PREFIX);
     }
 
-    return string();
+    return std::nullopt;
+}
+
+void pg_log::log_pg_event(AmEvent *ev)
+{
+    if (auto s = print_pg_event(ev))
+        DBG("%s", s->c_str());
 }
 
 /* print pg event */

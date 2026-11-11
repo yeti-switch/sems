@@ -23,7 +23,7 @@
         if (!sender_id.empty()) {                                                                                      \
             auto *ev = new PGResponseError(error, token);                                                              \
             if (log_events)                                                                                            \
-                DBG(pg_log::print_pg_event(ev).c_str());                                                               \
+                pg_log::log_pg_event(ev);                                                                              \
             AmSessionContainer::instance()->postEvent(sender_id, ev);                                                  \
         }                                                                                                              \
     }
@@ -338,7 +338,7 @@ void PoolWorker::onFinish(Transaction *trans, const AmArg &result)
                 auto *ev = new PGResponse(result, tr_it->token);
 
                 if (log_events)
-                    DBG(pg_log::print_pg_event(ev).c_str());
+                    pg_log::log_pg_event(ev);
 
                 AmSessionContainer::instance()->postEvent(tr_it->sender_id, ev);
             }
@@ -656,7 +656,7 @@ void PoolWorker::runTransaction(Transaction *trans, const string &sender_id, con
             auto *ev = new PGResponseError("queue is full", token);
 
             if (log_events)
-                DBG(pg_log::print_pg_event(ev).c_str());
+                pg_log::log_pg_event(ev);
 
             AmSessionContainer::instance()->postEvent(sender, ev);
         }
@@ -884,7 +884,7 @@ void PoolWorker::onExpireTransaction(const TransContainer &trans)
         auto *ev = new PGTimeout(trans.token);
 
         if (log_events)
-            DBG(pg_log::print_pg_event(ev).c_str());
+            pg_log::log_pg_event(ev);
 
         AmSessionContainer::instance()->postEvent(trans.sender_id, ev);
     }
@@ -901,7 +901,7 @@ void PoolWorker::onFireTransaction(const TransContainer &trans)
         auto *ev = new PGTimeout(trans.token);
 
         if (log_events)
-            DBG(pg_log::print_pg_event(ev).c_str());
+            pg_log::log_pg_event(ev);
 
         AmSessionContainer::instance()->postEvent(trans.sender_id, ev);
     }
@@ -920,7 +920,7 @@ void PoolWorker::onErrorTransaction(const TransContainer &trans, const string &e
         auto *ev = new PGResponseError(error, trans.token);
 
         if (log_events)
-            DBG(pg_log::print_pg_event(ev).c_str());
+            pg_log::log_pg_event(ev);
 
         AmSessionContainer::instance()->postEvent(trans.sender_id, ev);
     } else {

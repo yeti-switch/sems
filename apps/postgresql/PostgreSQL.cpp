@@ -450,7 +450,7 @@ void PostgreSQL::process(AmEvent *ev)
 void PostgreSQL::process_postgres_event(AmEvent *ev)
 {
     if (log_pg_events)
-        DBG(pg_log::print_pg_event(ev).c_str());
+        pg_log::log_pg_event(ev);
 
     switch (ev->event_id) {
     case PGEvent::WorkerDestroy:
@@ -527,7 +527,7 @@ PoolWorkerThread *PostgreSQL::getWorker(const PGQueryData &e)
             auto *ev = new PGResponseError("worker not found", e.token);
 
             if (log_pg_events)
-                DBG(pg_log::print_pg_event(ev).c_str());
+                pg_log::log_pg_event(ev);
 
             AmSessionContainer::instance()->postEvent(e.sender_id, ev);
         }

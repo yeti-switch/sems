@@ -127,7 +127,7 @@ uint64_t PoolWorkerThread::get_active_tasks_count()
 void PoolWorkerThread::process(AmEvent *ev)
 {
     if (worker->getLogEvents())
-        DBG(pg_log::print_pg_event(ev).c_str());
+        pg_log::log_pg_event(ev);
 
     switch (ev->event_id) {
     case PGEvent::WorkerPoolCreate:
@@ -179,7 +179,7 @@ void PoolWorkerThread::replyError(const string &error, const string &sender_id, 
     auto *ev = new PGResponseError(error, token);
 
     if (worker->getLogEvents())
-        DBG(pg_log::print_pg_event(ev).c_str());
+        pg_log::log_pg_event(ev);
 
     AmSessionContainer::instance()->postEvent(sender_id, ev);
 }
