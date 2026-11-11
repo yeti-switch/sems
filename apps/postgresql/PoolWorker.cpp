@@ -179,7 +179,7 @@ bool PoolWorker::getConnectionLog(const AmArg &args)
     if (master)
         conn = master->getConnection(fd);
     if (!conn && slave)
-        conn = master->getConnection(fd);
+        conn = slave->getConnection(fd);
 
     if (!conn)
         return false;
