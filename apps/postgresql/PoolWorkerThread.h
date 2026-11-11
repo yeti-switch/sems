@@ -20,6 +20,8 @@ class PoolWorkerThread : public AmThread, public AmEventFdQueue, public AmEventH
     AmEventFd                   stop_event;
     std::unique_ptr<PoolWorker> worker;
 
+    void replyError(const string &error, const string &sender_id, const string &token);
+    bool checkShutdown(const string &sender_id, const string &token);
     bool checkQueryData(const PGQueryData &data);
 
     void onSimpleExecute(const PGExecute &e);

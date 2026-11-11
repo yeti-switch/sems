@@ -127,6 +127,8 @@ class PostgreSQL : public AmThread,
     void              destroyWorker(PoolWorkerThread *worker);
 
     void onWorkerDestroy(const PGWorkerDestroy &e);
+    void checkShutdownFinished();
+    void wakeUpWorkers();
 
     void startWorkerRpcRequest(WorkerRpcMethod method, const string &worker_name, const AmArg &params,
                                const JsonRpcRequestEvent &request);

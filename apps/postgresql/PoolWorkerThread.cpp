@@ -111,6 +111,10 @@ uint64_t PoolWorkerThread::get_active_tasks_count()
 {
     uint64_t tasks = 0;
 
+    // the dispatcher queue may contain tasks for this worker
+    if (!PostgreSQL::instance()->isFinished())
+        tasks++;
+
     m_queue.lock();
     tasks += ev_queue.size();
     m_queue.unlock();
@@ -170,15 +174,32 @@ void PoolWorkerThread::process(AmEvent *ev)
     }
 }
 
+void PoolWorkerThread::replyError(const string &error, const string &sender_id, const string &token)
+{
+    auto *ev = new PGResponseError(error, token);
+
+    if (worker->getLogEvents())
+        DBG(pg_log::print_pg_event(ev).c_str());
+
+    AmSessionContainer::instance()->postEvent(sender_id, ev);
+}
+
+bool PoolWorkerThread::checkShutdown(const string &sender_id, const string &token)
+{
+    if (finished) {
+        replyError("worker is shutting down", sender_id, token);
+        return false;
+    }
+    return true;
+}
+
 bool PoolWorkerThread::checkQueryData(const PGQueryData &data)
 {
+    if (!checkShutdown(data.sender_id, data.token))
+        return false;
+
     if (data.info.empty()) {
-        auto *ev = new PGResponseError("absent query", data.token);
-
-        if (worker->getLogEvents())
-            DBG(pg_log::print_pg_event(ev).c_str());
-
-        AmSessionContainer::instance()->postEvent(data.sender_id, ev);
+        replyError("absent query", data.sender_id, data.token);
         return false;
     }
     return true;
@@ -210,8 +231,10 @@ void PoolWorkerThread::onSimpleExecute(const PGExecute &e)
 
 void PoolWorkerThread::onParamExecute(const PGParamExecute &e)
 {
-    if (!checkQueryData(e.qdata))
+    if (!checkQueryData(e.qdata)) {
+        delete e.query;
         return;
+    }
 
     // use preprocessed query if available
     auto query = e.query ? e.query : PostgreSQL::preproces_PGParamExecute(e);
@@ -228,6 +251,9 @@ void PoolWorkerThread::onParamExecute(const PGParamExecute &e)
 
 void PoolWorkerThread::onPrepareExecute(const PGPrepareExec &e)
 {
+    if (!checkShutdown(e.sender_id, e.token))
+        return;
+
     worker->runTransaction(new PreparedTransaction(e, worker.get()), e.sender_id, e.token);
 }
 

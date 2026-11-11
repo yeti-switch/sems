@@ -230,7 +230,7 @@ void PostgreSQL::run()
                 break;
             }
         }
-        checkFinished();
+        checkShutdownFinished();
     } while (running);
 
     for (auto &worker : workers)
@@ -432,8 +432,12 @@ void PostgreSQL::process(AmEvent *ev)
     {
         if (AmSystemEvent *sys_ev = dynamic_cast<AmSystemEvent *>(ev)) {
             switch (sys_ev->sys_event) {
-            case AmSystemEvent::ServerShutdown:            stop_event.fire(); break;
-            case AmSystemEvent::GracefulShutdownRequested: onShutdownRequested(); break;
+            case AmSystemEvent::ServerShutdown: stop_event.fire(); break;
+            case AmSystemEvent::GracefulShutdownRequested:
+                onShutdownRequested();
+                if (isFinished())
+                    wakeUpWorkers();
+                break;
             case AmSystemEvent::GracefulShutdownCancelled: onShutdownCancelled(); break;
             default:                                       break;
             }
@@ -683,6 +687,24 @@ void PostgreSQL::onRpcRequestError(const string &err, const string &token)
     }
 }
 
+
+void PostgreSQL::checkShutdownFinished()
+{
+    if (!isShutdownMode())
+        return;
+
+    checkFinished();
+    if (isFinished())
+        wakeUpWorkers();
+}
+
+void PostgreSQL::wakeUpWorkers()
+{
+    // wake up the workers
+    // pass nullptr, so worker will call it's checkFinished()
+    for (auto &worker : workers)
+        worker.second->postEvent(nullptr);
+}
 
 uint64_t PostgreSQL::get_active_tasks_count()
 {
