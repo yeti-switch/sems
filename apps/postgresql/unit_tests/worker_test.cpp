@@ -64,7 +64,7 @@ TEST_F(PostgresqlTest, WorkerConnectionTest)
     PostgreSQL::instance()->postEvent(new PGWorkerPoolCreate("test", PGWorkerPoolCreate::Master, pool));
     sleep(1);
     AmArg arg;
-    PostgreSQL::instance()->showStats(arg, arg);
+    showStatsSync(arg);
     INFO("%s", AmArg::print(arg).c_str());
     ASSERT_TRUE(arg.hasMember("workers"));
     AmArg arg1 = arg["workers"];
@@ -78,7 +78,7 @@ TEST_F(PostgresqlTest, WorkerConnectionTest)
     while (exit) {
         sleep(1);
         arg.clear();
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         INFO("%s", AmArg::print(arg).c_str());
         arg1 = arg["workers"]["test"]["master"]["connections"];
         exit = true;
@@ -97,13 +97,13 @@ TEST_F(PostgresqlTest, WorkerDestroyTest)
     PostgreSQL::instance()->postEvent(new PGWorkerPoolCreate("test", PGWorkerPoolCreate::Master, pool));
     sleep(1);
     AmArg arg;
-    PostgreSQL::instance()->showStats(arg, arg);
+    showStatsSync(arg);
     ASSERT_TRUE(arg["workers"].hasMember("test"));
 
     PostgreSQL::instance()->postEvent(new PGWorkerDestroy("test"));
     sleep(1);
     arg.clear();
-    PostgreSQL::instance()->showStats(arg, arg);
+    showStatsSync(arg);
     ASSERT_FALSE(arg["workers"].hasMember("test"));
 }
 
@@ -121,7 +121,7 @@ TEST_F(PostgresqlTest, WorkerTransactionTest)
     WorkerHandler::instance().run();
 
     AmArg arg;
-    PostgreSQL::instance()->showStats(arg, arg);
+    showStatsSync(arg);
     AmArg arg1 = arg["workers"][WORKER_POOL_NAME]["master"]["connections"];
     for (size_t i = 0; i < arg1.size(); i++) {
         ASSERT_FALSE(arg1[i]["busy"].asBool());
@@ -154,7 +154,7 @@ TEST_F(PostgresqlTest, WorkerTransactionParamTest)
     WorkerHandler::instance().run();
     {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"][WORKER_POOL_NAME]["master"]["connections"];
         for (size_t i = 0; i < arg1.size(); i++) {
             ASSERT_FALSE(arg1[i]["busy"].asBool());
@@ -169,7 +169,7 @@ TEST_F(PostgresqlTest, WorkerTransactionParamTest)
     WorkerHandler::instance().run();
     {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"][WORKER_POOL_NAME]["master"]["connections"];
         for (size_t i = 0; i < arg1.size(); i++) {
             ASSERT_FALSE(arg1[i]["busy"].asBool());
@@ -184,7 +184,7 @@ TEST_F(PostgresqlTest, WorkerTransactionParamTest)
     WorkerHandler::instance().run();
     {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"][WORKER_POOL_NAME]["master"]["connections"];
         for (size_t i = 0; i < arg1.size(); i++) {
             ASSERT_FALSE(arg1[i]["busy"].asBool());
@@ -205,7 +205,7 @@ TEST_F(PostgresqlTest, WorkerPrepareTest)
     WorkerHandler::instance().run();
     {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"][WORKER_POOL_NAME]["master"]["connections"];
         for (size_t i = 0; i < arg1.size(); i++) {
             ASSERT_FALSE(arg1[i]["busy"].asBool());
@@ -220,7 +220,7 @@ TEST_F(PostgresqlTest, WorkerPrepareTest)
     bool wait = true;
     while (wait) {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"][WORKER_POOL_NAME]["master"]["connections"];
         bool  busy = false;
         for (size_t i = 0; i < arg1.size(); i++) {
@@ -241,7 +241,7 @@ TEST_F(PostgresqlTest, WorkerPrepareTest)
     WorkerHandler::instance().run();
     {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"][WORKER_POOL_NAME]["master"]["connections"];
         for (size_t i = 0; i < arg1.size(); i++) {
             ASSERT_FALSE(arg1[i]["busy"].asBool());
@@ -317,7 +317,7 @@ TEST_F(PostgresqlTest, WorkerPrepareExecTest)
     WorkerHandler::instance().run();
     {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"][WORKER_POOL_NAME]["master"]["connections"];
         for (size_t i = 0; i < arg1.size(); i++) {
             ASSERT_FALSE(arg1[i]["busy"].asBool());
@@ -335,7 +335,7 @@ TEST_F(PostgresqlTest, WorkerPrepareExecTest)
     WorkerHandler::instance().run();
     {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"][WORKER_POOL_NAME]["master"]["connections"];
         for (size_t i = 0; i < arg1.size(); i++) {
             ASSERT_FALSE(arg1[i]["busy"].asBool());
@@ -350,7 +350,7 @@ TEST_F(PostgresqlTest, WorkerPrepareExecTest)
     WorkerHandler::instance().run();
     {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"][WORKER_POOL_NAME]["master"]["connections"];
         for (size_t i = 0; i < arg1.size(); i++) {
             ASSERT_FALSE(arg1[i]["busy"].asBool());
@@ -380,7 +380,7 @@ TEST_F(PostgresqlTest, WorkerConfigTest)
     WorkerHandler::instance().run();
     {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"][WORKER_POOL_NAME]["master"]["connections"];
         for (size_t i = 0; i < arg1.size(); i++) {
             ASSERT_FALSE(arg1[i]["busy"].asBool());
@@ -601,6 +601,32 @@ TEST_F(PostgresqlTest, WorkerSearchPathTest)
             break;
     }
 }
+TEST_F(PostgresqlTest, WorkerRpcConfigTest)
+{
+    JsonRpcSyncHandler handler;
+    AmArg              ret = handler.request(&PostgreSQL::showConfiguration);
+    INFO("%s", AmArg::print(ret).c_str());
+    ASSERT_TRUE(ret["workers"].hasMember(WORKER_POOL_NAME));
+    ASSERT_TRUE(ret["workers"][WORKER_POOL_NAME].hasMember("max_queue_length"));
+}
+
+TEST_F(PostgresqlTest, WorkerRpcDestroyedWorkerTest)
+{
+    PGPool pool    = GetPoolByAddress(address);
+    pool.pool_size = 1;
+    PostgreSQL::instance()->postEvent(new PGWorkerPoolCreate("rpc_destroy", PGWorkerPoolCreate::Master, pool));
+
+    JsonRpcSyncHandler handler;
+    AmArg              params;
+    params.push("rpc_destroy");
+    handler.post(&PostgreSQL::showRetransmits, params);
+    PostgreSQL::instance()->postEvent(new PGWorkerDestroy("rpc_destroy"));
+
+    ASSERT_TRUE(handler.wait()) << "workers rpc request timeout";
+    // no second response
+    ASSERT_FALSE(handler.wait(100));
+    ASSERT_EQ(handler.responses, 1);
+}
 
 TEST_F(PostgresqlTest, WorkerReconnectErrorTest)
 {
@@ -677,7 +703,7 @@ TEST_F(PostgresqlTest, DISABLED_WorkerCancelTest)
     int step = 0;
     while (step < 4) {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"]["test"];
         if (arg1["active"].asInt() == 1 && arg1["retransmit"].asInt() == 0 && (!step || step == 2))
             step++;
@@ -716,7 +742,7 @@ TEST_F(PostgresqlTest, WorkerCancelErrorTest)
     int step = 0;
     while (step < 4) {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"]["test"];
         if (arg1["active"].asInt() == 1 && arg1["retransmit"].asInt() == 0 && (!step || step == 2))
             step++;
@@ -748,7 +774,7 @@ TEST_F(PostgresqlTest, DISABLED_WorkerStressTest)
     }
     while (true) {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"]["test"];
         if (arg1["finished"].asInt() == 1)
             break;
@@ -777,7 +803,7 @@ TEST_F(PostgresqlTest, DISABLED_WorkerStressTest)
     }
     while (true) {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"]["test"];
         INFO("arg = %s", AmArg::print(arg1).c_str());
         if (arg1["finished"].asInt() == limit + 1)
@@ -791,7 +817,7 @@ TEST_F(PostgresqlTest, DISABLED_WorkerStressTest)
     }
     while (true) {
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"]["test"];
         INFO("arg = %s", AmArg::print(arg1).c_str());
         if (arg1["finished"].asInt() == limit + 2)
@@ -816,7 +842,7 @@ TEST_F(PostgresqlTest, DISABLED_WorkerLifetimeTest)
     int step = 0;
     while(step < 3){
         AmArg arg;
-        PostgreSQL::instance()->showStats(arg, arg);
+        showStatsSync(arg);
         AmArg arg1 = arg["workers"]["test"];
         INFO("arg = %s", AmArg::print(arg1).c_str());
         if((step == 0 || step == 2) && arg1["master"]["connected"].asInt() == 5) step++;
@@ -824,3 +850,42 @@ TEST_F(PostgresqlTest, DISABLED_WorkerLifetimeTest)
         sleep(1);
     }
 }*/
+
+TEST_F(PostgresqlTest, WorkerRpcReplyTest)
+{
+    JsonRpcSyncHandler  handler;
+    JsonRpcRequestEvent request("show.stats");
+    request.connection_id = "test";
+    request.id            = 1;
+
+    // reply is posted only when the last reference is released
+    {
+        auto reply = std::make_shared<WorkerRpcReply>(request, WorkerRpcMethod::Stats);
+
+        vector<std::thread> threads;
+        for (int i = 0; i < 4; i++) {
+            threads.emplace_back([reply, i]() {
+                AmArg result;
+                result["n"] = i;
+                reply->addResult("worker" + std::to_string(i), result);
+            });
+        }
+        for (auto &t : threads)
+            t.join();
+
+        ASSERT_FALSE(handler.wait(100));
+    }
+    ASSERT_TRUE(handler.wait());
+    ASSERT_EQ(handler.responses, 1);
+    ASSERT_FALSE(handler.is_error);
+    ASSERT_EQ(handler.result["workers"].size(), 4);
+    for (int i = 0; i < 4; i++)
+        ASSERT_EQ(handler.result["workers"][("worker" + std::to_string(i)).c_str()]["n"].asInt(), i);
+
+    // reply is posted even if no worker added a result
+    std::make_shared<WorkerRpcReply>(request, WorkerRpcMethod::ConnectionLog);
+    ASSERT_TRUE(handler.wait());
+    ASSERT_EQ(handler.responses, 2);
+    ASSERT_TRUE(isArgBool(handler.result));
+    ASSERT_FALSE(handler.result.asBool());
+}

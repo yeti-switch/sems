@@ -255,29 +255,7 @@ bool PostgreSQL::showStatistics(const string &connection_id, const AmArg &reques
     return true;
 }
 
-void PostgreSQL::showStats(const AmArg &, AmArg &ret)
-{
-    AmArg &wrs_arr = ret["workers"];
-    for (auto &dest : workers) {
-        AmArg &worker = wrs_arr[dest.first.c_str()];
-        dest.second->getWorker()->getStats(worker);
-    }
-}
-
 #ifdef TRANS_LOG_ENABLE
-void PostgreSQL::getConnectionLog(const AmArg &params, AmArg &ret)
-{
-    bool res = false;
-    // AmArg& wrs_arr = ret["workers"];
-    for (auto &dest : workers) {
-        if (dest.first == params[0].asCStr()) {
-            AmArg p = params;
-            p.erase((size_t)0);
-            res = dest.second->getWorker()->getConnectionLog(p);
-        }
-    }
-    ret = res;
-}
 std::string PostgreSQL::getConnectionLogPath()
 {
     return log_dir;
@@ -313,24 +291,6 @@ bool PostgreSQL::execRequest(const string &connection_id, const AmArg &request_i
     return true;
 }
 
-void PostgreSQL::showConfig(const AmArg &, AmArg &ret)
-{
-    AmArg &wrs_arr = ret["workers"];
-    for (auto &dest : workers) {
-        AmArg &worker = wrs_arr[dest.first.c_str()];
-        dest.second->getWorker()->getConfig(worker);
-    }
-}
-
-void PostgreSQL::showRetransmit(const AmArg &params, AmArg &ret)
-{
-    for (auto &dest : workers) {
-        if (dest.first == params[0].asCStr()) {
-            dest.second->getWorker()->getRetransmits(ret);
-        }
-    }
-}
-
 void PostgreSQL::logPgEventsSync(const AmArg &args, AmArg &ret)
 {
     if (args.size() != 1) {
@@ -346,7 +306,7 @@ void PostgreSQL::logPgEventsSync(const AmArg &args, AmArg &ret)
 
     log_pg_events = new_value;
     for (auto &worker : workers)
-        worker.second->getWorker()->setLogEvents(new_value);
+        worker.second->postEvent(new WorkerRpcRequestEvent(WorkerRpcMethod::SetLogEvents, new_value, nullptr));
 
     ret = AmArg{
         { "log_pg_events", log_pg_events }
@@ -515,32 +475,19 @@ void PostgreSQL::process_postgres_event(AmEvent *ev)
 void PostgreSQL::process_jsonrpc_request(JsonRpcRequestEvent &request)
 {
     switch (request.method_id) {
-    case MethodShowStats:
-    {
-        AmArg ret;
-        showStats(request.params, ret);
-        postJsonRpcReply(request, ret);
-    } break;
+    case MethodShowStats: startWorkerRpcRequest(WorkerRpcMethod::Stats, string(), request.params, request); break;
 #ifdef TRANS_LOG_ENABLE
     case MethodTransLog:
     {
-        AmArg ret;
-        getConnectionLog(request.params, ret);
-        postJsonRpcReply(request, ret);
+        AmArg params = request.params;
+        params.erase((size_t)0);
+        startWorkerRpcRequest(WorkerRpcMethod::ConnectionLog, request.params[0].asCStr(), params, request);
     } break;
 #endif
-    case MethodShowConfig:
-    {
-        AmArg ret;
-        showConfig(request.params, ret);
-        postJsonRpcReply(request, ret);
-    } break;
+    case MethodShowConfig: startWorkerRpcRequest(WorkerRpcMethod::Config, string(), request.params, request); break;
     case MethodShowRetransmit:
-    {
-        AmArg ret;
-        showRetransmit(request.params, ret);
-        postJsonRpcReply(request, ret);
-    } break;
+        startWorkerRpcRequest(WorkerRpcMethod::Retransmits, request.params[0].asCStr(), request.params, request);
+        break;
     case MethodLogPgEvents:
     {
         AmArg ret;
@@ -595,9 +542,6 @@ PoolWorkerThread *PostgreSQL::getWorker(const string &worker_name)
     return it->second;
 }
 
-/* returns worker thread to pass the event to
- * or nullptr if event must be processed by PostgreSQL thread
- * (or dropped if the destination worker does not exist) */
 PoolWorkerThread *PostgreSQL::getEventWorker(AmEvent *ev)
 {
     switch (ev->event_id) {
@@ -669,6 +613,55 @@ void PostgreSQL::onWorkerDestroy(const PGWorkerDestroy &e)
         workers.erase(worker_it);
     } else {
         WARN("worker %s not found", e.worker_name.c_str());
+    }
+}
+
+WorkerRpcReply::WorkerRpcReply(const JsonRpcRequestEvent &request, WorkerRpcMethod method)
+    : connection_id(request.connection_id)
+    , request_id(request.id)
+    , method(method)
+{
+    switch (method) {
+    case WorkerRpcMethod::Stats:
+    case WorkerRpcMethod::Config:        result["workers"]; break;
+    case WorkerRpcMethod::ConnectionLog: result = false; break;
+    default:                             break;
+    }
+}
+
+WorkerRpcReply::~WorkerRpcReply()
+{
+    try {
+        postJsonRpcReply(connection_id, request_id, result);
+    } catch (const std::exception &e) {
+        ERROR("failed to post rpc reply: %s", e.what());
+    } catch (...) {
+        ERROR("failed to post rpc reply");
+    }
+}
+
+void WorkerRpcReply::addResult(const string &worker_name, const AmArg &worker_result)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+
+    switch (method) {
+    case WorkerRpcMethod::Stats:
+    case WorkerRpcMethod::Config: result["workers"][worker_name.c_str()] = worker_result; break;
+    default:                      result = worker_result; break;
+    }
+}
+
+void PostgreSQL::startWorkerRpcRequest(WorkerRpcMethod method, const string &worker_name, const AmArg &params,
+                                       const JsonRpcRequestEvent &request)
+{
+    // the reply is sent when the last worker releases the request event
+    auto reply = std::make_shared<WorkerRpcReply>(request, method);
+
+    if (worker_name.empty()) {
+        for (auto &w : workers)
+            w.second->postEvent(new WorkerRpcRequestEvent(method, params, reply));
+    } else if (auto it = workers.find(worker_name); it != workers.end()) {
+        it->second->postEvent(new WorkerRpcRequestEvent(method, params, reply));
     }
 }
 

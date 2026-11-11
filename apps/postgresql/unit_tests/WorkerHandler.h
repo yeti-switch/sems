@@ -128,3 +128,83 @@ class WorkerHandler : public AmEventFdQueue, public AmEventHandler {
             running = false;
     }
 };
+
+#define RPC_SYNC_TIMEOUT_MS 5000
+
+// replaces the jsonrpc module queue to catch JSON-RPC replies
+class JsonRpcSyncHandler : public AmEventFdQueue, public AmEventHandler {
+    int epoll_fd;
+
+  public:
+    using rpc_method = bool (PostgreSQL::*)(const string &, const AmArg &, const AmArg &);
+
+    bool  received;
+    bool  is_error;
+    int   responses;
+    AmArg result;
+
+    JsonRpcSyncHandler()
+        : AmEventFdQueue(this)
+        , received(false)
+        , is_error(false)
+        , responses(0)
+    {
+        epoll_fd = epoll_create(10);
+        epoll_link(epoll_fd, true);
+        AmEventDispatcher::instance()->addEventQueue(JSONRPC_QUEUE_NAME, this);
+    }
+    JsonRpcSyncHandler(const JsonRpcSyncHandler &) = delete;
+
+    ~JsonRpcSyncHandler()
+    {
+        AmEventDispatcher::instance()->delEventQueue(JSONRPC_QUEUE_NAME);
+        epoll_unlink(epoll_fd);
+        close(epoll_fd);
+    }
+
+    void process(AmEvent *ev) override
+    {
+        if (auto *e = dynamic_cast<JsonServerSendMessageEvent *>(ev)) {
+            is_error = e->is_error;
+            result   = e->params;
+            received = true;
+            responses++;
+        }
+    }
+
+    // returns false on timeout
+    bool wait(int timeout_ms = RPC_SYNC_TIMEOUT_MS)
+    {
+        struct epoll_event events[1];
+
+        received = false;
+        while (!received) {
+            int ret = epoll_wait(epoll_fd, events, 1, timeout_ms);
+            if (ret == -1 && errno == EINTR)
+                continue;
+            if (ret < 1)
+                return false;
+            processEvents();
+        }
+        return true;
+    }
+
+    void post(rpc_method method, const AmArg &params = AmArg())
+    {
+        (PostgreSQL::instance()->*method)("rpc sync", AmArg(), params);
+    }
+
+    AmArg request(rpc_method method, const AmArg &params = AmArg())
+    {
+        result.clear();
+        post(method, params);
+        EXPECT_TRUE(wait()) << "rpc request timeout";
+        return result;
+    }
+};
+
+inline void showStatsSync(AmArg &ret)
+{
+    JsonRpcSyncHandler handler;
+    ret = handler.request(&PostgreSQL::showStatistics);
+}

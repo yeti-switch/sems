@@ -10,12 +10,14 @@
 
 #include <string>
 #include <map>
+#include <memory>
+#include <mutex>
 using std::map;
 using std::string;
 
 #define MOD_NAME "postgresql"
 
-enum AdditionalTypeEvent { Reset = PGEvent::MaxType };
+enum AdditionalTypeEvent { Reset = PGEvent::MaxType, WorkerRpcRequest };
 
 class ResetEvent : public PGEvent {
   public:
@@ -66,6 +68,37 @@ class ResetEvent : public PGEvent {
     }
 };
 
+enum class WorkerRpcMethod { Stats, Config, Retransmits, ConnectionLog, SetLogEvents };
+
+class WorkerRpcReply {
+    string          connection_id;
+    AmArg           request_id;
+    WorkerRpcMethod method;
+    std::mutex      mutex;
+    AmArg           result;
+
+  public:
+    WorkerRpcReply(const JsonRpcRequestEvent &request, WorkerRpcMethod method);
+    ~WorkerRpcReply();
+
+    void addResult(const string &worker_name, const AmArg &worker_result);
+};
+
+class WorkerRpcRequestEvent : public PGEvent {
+  public:
+    WorkerRpcMethod                 method;
+    AmArg                           params;
+    std::shared_ptr<WorkerRpcReply> reply;
+
+    WorkerRpcRequestEvent(WorkerRpcMethod method, const AmArg &params, const std::shared_ptr<WorkerRpcReply> &reply)
+        : PGEvent(AdditionalTypeEvent::WorkerRpcRequest)
+        , method(method)
+        , params(params)
+        , reply(reply)
+    {
+    }
+};
+
 class PostgreSQL : public AmThread,
                    public AmEventFdQueue,
                    public AmEventHandler,
@@ -94,6 +127,9 @@ class PostgreSQL : public AmThread,
     void              destroyWorker(PoolWorkerThread *worker);
 
     void onWorkerDestroy(const PGWorkerDestroy &e);
+
+    void startWorkerRpcRequest(WorkerRpcMethod method, const string &worker_name, const AmArg &params,
+                               const JsonRpcRequestEvent &request);
     void onRpcRequestResponse(const PGResponse &e);
     void onRpcRequestError(const string &err, const string &token);
 
@@ -119,14 +155,9 @@ class PostgreSQL : public AmThread,
     void run() override;
     void on_stop() override;
 
-    void showStats(const AmArg &params, AmArg &ret);
-
 #ifdef TRANS_LOG_ENABLE
-    void   getConnectionLog(const AmArg &params, AmArg &ret);
     string getConnectionLogPath();
 #endif
-    void showConfig(const AmArg &params, AmArg &ret);
-    void showRetransmit(const AmArg &params, AmArg &ret);
     void logPgEventsSync(const AmArg &args, AmArg &ret);
 
     async_rpc_handler showStatistics;

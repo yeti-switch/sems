@@ -13,6 +13,7 @@
 using std::string;
 
 class ResetEvent;
+class WorkerRpcRequestEvent;
 
 class PoolWorkerThread : public AmThread, public AmEventFdQueue, public AmEventHandler, public ShutdownHandler {
     int                         epoll_fd;
@@ -26,6 +27,7 @@ class PoolWorkerThread : public AmThread, public AmEventFdQueue, public AmEventH
     void onPrepareExecute(const PGPrepareExec &e);
     void onReset(const ResetEvent &e);
     void onSystemEvent(const AmSystemEvent &e);
+    void onRpcRequest(const WorkerRpcRequestEvent &e);
 
   protected:
     // ShutdownHandler
@@ -41,7 +43,4 @@ class PoolWorkerThread : public AmThread, public AmEventFdQueue, public AmEventH
     void on_stop() override;
 
     void process(AmEvent *ev) override;
-
-    // TODO: not thread-safe, must be replaced by requests to the worker thread
-    PoolWorker *getWorker() { return worker.get(); }
 };

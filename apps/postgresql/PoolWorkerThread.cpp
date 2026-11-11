@@ -158,6 +158,10 @@ void PoolWorkerThread::process(AmEvent *ev)
         if (ResetEvent *e = dynamic_cast<ResetEvent *>(ev))
             onReset(*e);
         break;
+    case AdditionalTypeEvent::WorkerRpcRequest:
+        if (WorkerRpcRequestEvent *e = dynamic_cast<WorkerRpcRequestEvent *>(ev))
+            onRpcRequest(*e);
+        break;
     case E_SYSTEM:
         if (AmSystemEvent *e = dynamic_cast<AmSystemEvent *>(ev))
             onSystemEvent(*e);
@@ -247,4 +251,23 @@ void PoolWorkerThread::onSystemEvent(const AmSystemEvent &e)
         break;
     default: break;
     }
+}
+
+void PoolWorkerThread::onRpcRequest(const WorkerRpcRequestEvent &e)
+{
+    AmArg result;
+
+    switch (e.method) {
+    case WorkerRpcMethod::Stats:       worker->getStats(result); break;
+    case WorkerRpcMethod::Config:      worker->getConfig(result); break;
+    case WorkerRpcMethod::Retransmits: worker->getRetransmits(result); break;
+#ifdef TRANS_LOG_ENABLE
+    case WorkerRpcMethod::ConnectionLog: result = worker->getConnectionLog(e.params); break;
+#endif
+    case WorkerRpcMethod::SetLogEvents: worker->setLogEvents(e.params.asBool()); break;
+    default:                            break;
+    }
+
+    if (e.reply)
+        e.reply->addResult(name, result);
 }
