@@ -17,8 +17,6 @@ class ShutdownHandlersProcessor {
     void unregisterShutdownHandler(ShutdownHandler *handler);
     void onHandlerFinished(ShutdownHandler *handler);
 
-    bool empty() { return handlers.empty(); }
-
     void onShutdownRequested();
     void onShutdownCancelled();
 

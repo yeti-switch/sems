@@ -25,8 +25,6 @@ PoolWorkerThread::PoolWorkerThread(const string &name, const string &queue_name)
 
 PoolWorkerThread::~PoolWorkerThread()
 {
-    processor.unregisterShutdownHandler(this);
-
     // the thread is joined here, so it is safe to destroy worker from the caller thread
     worker.reset();
 

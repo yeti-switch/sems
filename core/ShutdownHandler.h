@@ -29,6 +29,7 @@ class ShutdownHandler {
 
   public:
     ShutdownHandler(const std::string &name, const std::string &queue_name);
+    virtual ~ShutdownHandler();
 
     void onShutdownRequested();
     void onShutdownCancelled();

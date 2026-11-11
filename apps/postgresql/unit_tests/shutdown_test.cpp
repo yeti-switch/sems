@@ -24,7 +24,6 @@ class ShutdownTestGuard : public AmEventFdQueue, public AmEventHandler, public S
     ~ShutdownTestGuard()
     {
         cancel();
-        processor.unregisterShutdownHandler(this);
         AmEventDispatcher::instance()->delEventQueue(SHUTDOWN_GUARD_QUEUE);
     }
 

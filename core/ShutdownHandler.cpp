@@ -8,9 +8,15 @@ ShutdownHandler::ShutdownHandler(const std::string &name, const std::string &que
     , queue_name(queue_name)
     , finished(false)
     , shutdown_mode(false)
+    , tasks_count(0)
     , processor(AmConfig.shutdown_handlers_processor)
 {
     processor.registerShutdownHandler(this);
+}
+
+ShutdownHandler::~ShutdownHandler()
+{
+    processor.unregisterShutdownHandler(this);
 }
 
 void ShutdownHandler::checkFinished()
