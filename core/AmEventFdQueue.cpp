@@ -19,6 +19,8 @@ AmEventFdQueue::~AmEventFdQueue()
         ev_queue.pop();
     }
     m_queue.unlock();
+
+    close(event_fd);
 }
 
 void AmEventFdQueue::postEvent(AmEvent *event)
