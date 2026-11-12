@@ -78,8 +78,6 @@ PostgreSQL::PostgreSQL()
     , ShutdownHandler(MOD_NAME, POSTGRESQL_QUEUE)
     , AmDynInvokeFactory(MOD_NAME)
     , epoll_fd(-1)
-    , log_time(0)
-    , log_pg_events(false)
 {
     external_bindings.preproces_PGParamExecute = preproces_PGParamExecute;
 }
@@ -131,6 +129,16 @@ void cfg_error_callback(cfg_t *cfg, const char *fmt, va_list ap)
 
 int PostgreSQL::configure(const std::string &config)
 {
+    return applyConfig(config, false);
+}
+
+int PostgreSQL::reconfigure(const std::string &config)
+{
+    return applyConfig(config, true);
+}
+
+int PostgreSQL::applyConfig(const string &config, bool reload)
+{
     cfg_t *cfg = cfg_init(pg_opt, CFGF_NONE);
     if (!cfg)
         return -1;
@@ -147,21 +155,29 @@ int PostgreSQL::configure(const std::string &config)
         return -1;
     }
 
-    log_time          = cfg_getint(cfg, PARAM_LOG_TIME_NAME);
-    log_dir           = cfg_getstr(cfg, PARAM_LOG_DIR_NAME);
-    events_queue_name = cfg_getstr(cfg, PARAM_EVENTS_QUEUE_NAME);
-    log_pg_events     = cfg_getbool(cfg, PARAM_LOG_PG_EVENTS_NAME);
+    PoolWorkerSettings new_settings;
+    new_settings.log_events = cfg_getbool(cfg, PARAM_LOG_PG_EVENTS_NAME);
+    new_settings.log_time   = cfg_getint(cfg, PARAM_LOG_TIME_NAME);
+    new_settings.log_dir    = cfg_getstr(cfg, PARAM_LOG_DIR_NAME);
 
-    // for ShutdownHandler
-    queue_name = events_queue_name;
+    string new_queue_name = cfg_getstr(cfg, PARAM_EVENTS_QUEUE_NAME);
 
     cfg_free(cfg);
-    return 0;
-}
 
-int PostgreSQL::reconfigure(const std::string &config)
-{
-    return configure(config);
+    if (!reload) {
+        settings          = new_settings;
+        events_queue_name = new_queue_name;
+        queue_name        = events_queue_name;
+        return 0;
+    }
+
+    if (new_queue_name != events_queue_name) {
+        WARN("%s change from '%s' to '%s' requires restart", PARAM_EVENTS_QUEUE_NAME, events_queue_name.c_str(),
+             new_queue_name.c_str());
+    }
+
+    postEvent(new WorkerSettingsEvent(new_settings));
+    return 0;
 }
 
 int PostgreSQL::init()
@@ -236,12 +252,6 @@ bool PostgreSQL::showStatistics(const string &connection_id, const AmArg &reques
     return true;
 }
 
-#ifdef TRANS_LOG_ENABLE
-std::string PostgreSQL::getConnectionLogPath()
-{
-    return log_dir;
-}
-#endif
 
 bool PostgreSQL::showConfiguration(const string &connection_id, const AmArg &request_id, const AmArg &params)
 {
@@ -285,13 +295,20 @@ void PostgreSQL::logPgEventsSync(const AmArg &args, AmArg &ret)
         return;
     }
 
-    log_pg_events = new_value;
-    for (auto &worker : workers)
-        worker.second->postEvent(new WorkerRpcRequestEvent(WorkerRpcMethod::SetLogEvents, new_value, nullptr));
+    PoolWorkerSettings new_settings = settings;
+    new_settings.log_events         = new_value;
+    applySettings(new_settings);
 
     ret = AmArg{
-        { "log_pg_events", log_pg_events }
+        { "log_pg_events", settings.log_events }
     };
+}
+
+void PostgreSQL::applySettings(const PoolWorkerSettings &new_settings)
+{
+    settings = new_settings;
+    for (auto &worker : workers)
+        worker.second->postEvent(new WorkerSettingsEvent(settings));
 }
 
 void PostgreSQL::requestReconnect(const AmArg &args, AmArg &)
@@ -430,7 +447,7 @@ void PostgreSQL::process(AmEvent *ev)
 
 void PostgreSQL::process_postgres_event(AmEvent *ev)
 {
-    if (log_pg_events)
+    if (settings.log_events)
         pg_log::log_pg_event(ev);
 
     switch (ev->event_id) {
@@ -443,6 +460,11 @@ void PostgreSQL::process_postgres_event(AmEvent *ev)
     {
         if (PGResponse *e = dynamic_cast<PGResponse *>(ev))
             onRpcRequestResponse(*e);
+    } break;
+    case AdditionalTypeEvent::WorkerSettings:
+    {
+        if (WorkerSettingsEvent *e = dynamic_cast<WorkerSettingsEvent *>(ev))
+            applySettings(e->settings);
     } break;
     case PGEvent::Timeout:
     {
@@ -508,7 +530,7 @@ void PostgreSQL::replyError(const string &error, const string &sender_id, const 
 
     auto *ev = new PGResponseError(error, token);
 
-    if (log_pg_events)
+    if (settings.log_events)
         pg_log::log_pg_event(ev);
 
     AmSessionContainer::instance()->postEvent(sender_id, ev);
@@ -583,7 +605,7 @@ PoolWorkerThread *PostgreSQL::getEventWorker(AmEvent *ev)
 PoolWorkerThread *PostgreSQL::createWorker(const string &worker_name)
 {
     auto *worker = new PoolWorkerThread(worker_name, getWorkerQueueName(worker_name));
-    if (worker->init(log_pg_events)) {
+    if (worker->init(settings)) {
         ERROR("failed to init worker %s", worker_name.c_str());
         delete worker;
         return nullptr;

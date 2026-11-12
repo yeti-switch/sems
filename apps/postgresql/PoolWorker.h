@@ -16,6 +16,12 @@ using std::set;
 using std::string;
 using std::vector;
 
+struct PoolWorkerSettings {
+    bool   log_events = false;
+    time_t log_time   = 0;
+    string log_dir;
+};
+
 class pending_reset_time_less {
   public:
     bool operator()(Connection *const a, Connection *const b) const
@@ -34,6 +40,8 @@ class PoolWorker : public ITransactionHandler, public IConnectionHandler {
     bool     retransmit_enable;
     bool     use_pipeline;
     bool     log_events;
+    time_t   log_time;
+    string   log_dir;
     uint32_t retransmit_interval;
     uint32_t reconnect_interval;
     uint32_t trans_wait_time;
@@ -119,7 +127,7 @@ class PoolWorker : public ITransactionHandler, public IConnectionHandler {
     void runPrepared(const PGPrepareData &prepared);
     void setSearchPath(const vector<string> &search_path);
     void setReconnectErrors(const vector<string> &errors);
-    void setLogEvents(bool enable) { log_events = enable; }
+    void setSettings(const PoolWorkerSettings &settings);
 
     void runTransaction(Transaction *trans, const string &sender_id, const string &token);
     void configure(const PGWorkerConfig &e);
@@ -147,14 +155,15 @@ class PoolWorker : public ITransactionHandler, public IConnectionHandler {
     bool getLogEvents() override { return log_events; }
 
     // ITransactionHandler
-    void onCancel(Transaction *conn) override;
-    void onSend(Transaction *conn) override;
-    void onError(Transaction *trans, const string &error) override;
-    void onErrorCode(Transaction *trans, const string &error) override;
-    void onPQError(Transaction *trans, const string &error) override;
-    void onFinish(Transaction *trans, const AmArg &result) override;
-    void onTuple(Transaction *trans, const AmArg &result) override;
-    void onStopTransaction(Transaction *trans) override;
+    void   onCancel(Transaction *conn) override;
+    void   onSend(Transaction *conn) override;
+    void   onError(Transaction *trans, const string &error) override;
+    void   onErrorCode(Transaction *trans, const string &error) override;
+    void   onPQError(Transaction *trans, const string &error) override;
+    void   onFinish(Transaction *trans, const AmArg &result) override;
+    void   onTuple(Transaction *trans, const AmArg &result) override;
+    void   onStopTransaction(Transaction *trans) override;
+    string getLogDir() override { return log_dir; }
 
     uint64_t getActiveTasksCount();
     void     getStats(AmArg &ret);

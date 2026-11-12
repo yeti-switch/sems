@@ -29,7 +29,7 @@ using std::string;
 class Connection;
 class Transaction;
 
-extern char pg_log_buf[BUFSIZ];
+extern thread_local char pg_log_buf[BUFSIZ];
 
 class Transaction {
   public:

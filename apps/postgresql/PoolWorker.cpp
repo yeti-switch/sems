@@ -35,6 +35,7 @@ PoolWorker::PoolWorker(const std::string &name, int epollfd)
     , retransmit_enable(false)
     , use_pipeline(false)
     , log_events(false)
+    , log_time(0)
     , retransmit_interval(PG_DEFAULT_RET_INTERVAL)
     , reconnect_interval(PG_DEFAULT_REC_INTERVAL)
     , trans_wait_time(PG_DEFAULT_WAIT_TIME)
@@ -105,6 +106,13 @@ uint64_t PoolWorker::getActiveTasksCount()
            tr_size.get();     // active
 }
 
+void PoolWorker::setSettings(const PoolWorkerSettings &settings)
+{
+    log_events = settings.log_events;
+    log_time   = settings.log_time;
+    log_dir    = settings.log_dir;
+}
+
 void PoolWorker::getConfig(AmArg &ret)
 {
     ret["max_queue_length"]    = max_queue_length;
@@ -117,6 +125,7 @@ void PoolWorker::getConfig(AmArg &ret)
     ret["failover_to_slave"]   = failover_to_slave;
     ret["use_pipeline"]        = use_pipeline;
     ret["connection_lifetime"] = conn_lifetime;
+    ret["log_events"]          = log_events;
 }
 
 void PoolWorker::getRetransmits(AmArg &ret)
@@ -899,10 +908,8 @@ void PoolWorker::failTransactions(const string &error)
 
         auto *ev = new PGResponseError(error, trans.token);
 
-        if (log_events) {
-            if (auto s = pg_log::print_pg_event(ev))
-                DBG("%s", s->c_str());
-        }
+        if (log_events)
+            pg_log::log_pg_event(ev);
 
         AmSessionContainer::instance()->postEvent(trans.sender_id, ev);
     };
@@ -1006,12 +1013,8 @@ void PoolWorker::onTimer()
     }
 
 #ifdef TRANS_LOG_ENABLE
-    for (auto trans_it = transactions.begin(); PostgreSQL::instance()->getLogTime() && trans_it != transactions.end();
-         trans_it++)
-    {
-        if (now - trans_it->createdTime > PostgreSQL::instance()->getLogTime() &&
-            trans_it->trans->get_status() == Transaction::ACTIVE)
-        {
+    for (auto trans_it = transactions.begin(); log_time && trans_it != transactions.end(); trans_it++) {
+        if (now - trans_it->createdTime > log_time && trans_it->trans->get_status() == Transaction::ACTIVE) {
             trans_it->trans->saveLog();
         }
     }

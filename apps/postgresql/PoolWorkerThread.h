@@ -40,7 +40,7 @@ class PoolWorkerThread : public AmThread, public AmEventFdQueue, public AmEventH
     PoolWorkerThread(const string &name, const string &queue_name);
     ~PoolWorkerThread();
 
-    int init(bool log_events);
+    int init(const PoolWorkerSettings &settings);
 
     void run() override;
     void on_stop() override;

@@ -34,7 +34,7 @@ PoolWorkerThread::~PoolWorkerThread()
     }
 }
 
-int PoolWorkerThread::init(bool log_events)
+int PoolWorkerThread::init(const PoolWorkerSettings &settings)
 {
     if ((epoll_fd = epoll_create(10)) == -1) {
         ERROR("worker %s: epoll_create call failed", name.c_str());
@@ -46,7 +46,7 @@ int PoolWorkerThread::init(bool log_events)
 
     worker = std::make_unique<PoolWorker>(name, epoll_fd);
     worker->init();
-    worker->setLogEvents(log_events);
+    worker->setSettings(settings);
 
     if (!AmEventDispatcher::instance()->addEventQueue(queue_name, this)) {
         ERROR("worker %s: failed to register events queue %s", name.c_str(), queue_name.c_str());
@@ -168,6 +168,10 @@ void PoolWorkerThread::process(AmEvent *ev)
     case AdditionalTypeEvent::WorkerRpcRequest:
         if (WorkerRpcRequestEvent *e = dynamic_cast<WorkerRpcRequestEvent *>(ev))
             onRpcRequest(*e);
+        break;
+    case AdditionalTypeEvent::WorkerSettings:
+        if (WorkerSettingsEvent *e = dynamic_cast<WorkerSettingsEvent *>(ev))
+            worker->setSettings(e->settings);
         break;
     case E_SYSTEM:
         if (AmSystemEvent *e = dynamic_cast<AmSystemEvent *>(ev))
@@ -291,10 +295,8 @@ void PoolWorkerThread::onRpcRequest(const WorkerRpcRequestEvent &e)
 #ifdef TRANS_LOG_ENABLE
     case WorkerRpcMethod::ConnectionLog: result = worker->getConnectionLog(e.params); break;
 #endif
-    case WorkerRpcMethod::SetLogEvents: worker->setLogEvents(e.params.asBool()); break;
-    default:                            break;
+    default: break;
     }
 
-    if (e.reply)
-        e.reply->addResult(name, result);
+    e.reply->addResult(name, result);
 }

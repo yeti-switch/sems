@@ -17,7 +17,7 @@ using std::string;
 
 #define MOD_NAME "postgresql"
 
-enum AdditionalTypeEvent { Reset = PGEvent::MaxType, WorkerRpcRequest };
+enum AdditionalTypeEvent { Reset = PGEvent::MaxType, WorkerRpcRequest, WorkerSettings };
 
 class ResetEvent : public PGEvent {
   public:
@@ -68,7 +68,18 @@ class ResetEvent : public PGEvent {
     }
 };
 
-enum class WorkerRpcMethod { Stats, Config, Retransmits, ConnectionLog, SetLogEvents };
+enum class WorkerRpcMethod { Stats, Config, Retransmits, ConnectionLog };
+
+class WorkerSettingsEvent : public PGEvent {
+  public:
+    PoolWorkerSettings settings;
+
+    WorkerSettingsEvent(const PoolWorkerSettings &settings)
+        : PGEvent(AdditionalTypeEvent::WorkerSettings)
+        , settings(settings)
+    {
+    }
+};
 
 class WorkerRpcReply {
     string          connection_id;
@@ -113,12 +124,11 @@ class PostgreSQL : public AmThread,
     map<string, JsonRpcRequestEvent> rpcRequests;
     int                              epoll_fd;
 
-    time_t log_time;
-    string log_dir;
-    string events_queue_name;
-    bool   log_pg_events;
+    PoolWorkerSettings settings;
+    string             events_queue_name;
 
     int init();
+    int applyConfig(const string &config, bool reload);
 
     PoolWorkerThread *getWorker(const string &worker_name);
     void              replyError(const string &error, const string &sender_id, const string &token);
@@ -155,10 +165,8 @@ class PostgreSQL : public AmThread,
     void run() override;
     void on_stop() override;
 
-#ifdef TRANS_LOG_ENABLE
-    string getConnectionLogPath();
-#endif
     void logPgEventsSync(const AmArg &args, AmArg &ret);
+    void applySettings(const PoolWorkerSettings &new_settings);
 
     async_rpc_handler showStatistics;
     async_rpc_handler showConfiguration;
@@ -178,10 +186,6 @@ class PostgreSQL : public AmThread,
     void process(AmEvent *ev) override;
     void process_postgres_event(AmEvent *ev);
     void process_jsonrpc_request(JsonRpcRequestEvent &request);
-
-    time_t getLogTime() { return log_time; }
-    string getLogDir() { return log_dir; }
-    bool   getLogPgEvents() { return log_pg_events; }
 
     uint64_t get_active_tasks_count() override;
 };

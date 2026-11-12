@@ -1,6 +1,5 @@
 #include "Transaction.h"
 
-#include "../PostgreSQL.h"
 #include "../conn/Connection.h"
 #include "../query/QueryChain.h"
 
@@ -13,7 +12,7 @@
 
 #define MAX_BUF_SIZE 256
 
-char pg_log_buf[BUFSIZ];
+thread_local char pg_log_buf[BUFSIZ];
 
 Transaction::Transaction(TransactionImpl *impl, ITransactionHandler *handler)
     : handler(handler)
@@ -23,7 +22,7 @@ Transaction::Transaction(TransactionImpl *impl, ITransactionHandler *handler)
 #ifdef TRANS_LOG_ENABLE
     , counter(0)
 {
-    string dirPath = PostgreSQL::instance()->getConnectionLogPath();
+    string dirPath = handler->getLogDir();
     if (dirPath.empty())
         dirPath = ".";
     auto dirPathes = explode(dirPath, "/", true);

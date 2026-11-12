@@ -610,6 +610,23 @@ TEST_F(PostgresqlTest, WorkerRpcConfigTest)
     ASSERT_TRUE(ret["workers"][WORKER_POOL_NAME].hasMember("max_queue_length"));
 }
 
+TEST_F(PostgresqlTest, ReconfigureQueueNameTest)
+{
+    string queue_name = PostgreSQL::instance()->getQueueName();
+
+    // the events queue is registered on the module load and can't be changed by reconfigure
+    ASSERT_EQ(PostgreSQL::instance()->reconfigure("events_queue_name = \"pg_unit_other_queue\""), 0);
+    ASSERT_EQ(PostgreSQL::instance()->getQueueName(), queue_name);
+
+    // module still processes requests
+    AmArg stats;
+    showStatsSync(stats);
+    ASSERT_TRUE(stats["workers"].hasMember(WORKER_POOL_NAME));
+
+    // restore defaults
+    ASSERT_EQ(PostgreSQL::instance()->reconfigure(""), 0);
+}
+
 TEST_F(PostgresqlTest, WorkerDestroyPendingTest)
 {
     PGPool pool    = GetPoolByAddress(address);
@@ -630,7 +647,7 @@ TEST_F(PostgresqlTest, WorkerDestroyPendingTest)
 TEST_F(PostgresqlTest, WorkerStoppedQueueTest)
 {
     PoolWorkerThread worker("stopped_queue", PostgreSQL::instance()->getWorkerQueueName("stopped_queue"));
-    ASSERT_EQ(worker.init(false), 0);
+    ASSERT_EQ(worker.init(PoolWorkerSettings()), 0);
 
     // the stop event is ready before the task, so the loop exits without processing the events queue
     worker.on_stop();
