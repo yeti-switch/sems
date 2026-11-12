@@ -131,6 +131,7 @@ class PoolWorker : public ITransactionHandler, public IConnectionHandler {
     void onExpireTransaction(const TransContainer &trans);
     void onFireTransaction(const TransContainer &trans);
     void onErrorTransaction(const TransContainer &trans, const string &error);
+    void failTransactions(const string &error);
     void applyTimer();
     void onTimer();
 

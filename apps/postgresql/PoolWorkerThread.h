@@ -19,6 +19,7 @@ class PoolWorkerThread : public AmThread, public AmEventFdQueue, public AmEventH
     int                         epoll_fd;
     AmEventFd                   stop_event;
     std::unique_ptr<PoolWorker> worker;
+    bool                        stopped;
 
     void replyError(const string &error, const string &sender_id, const string &token);
     bool checkShutdown(const string &sender_id, const string &token);

@@ -610,6 +610,42 @@ TEST_F(PostgresqlTest, WorkerRpcConfigTest)
     ASSERT_TRUE(ret["workers"][WORKER_POOL_NAME].hasMember("max_queue_length"));
 }
 
+TEST_F(PostgresqlTest, WorkerDestroyPendingTest)
+{
+    PGPool pool    = GetPoolByAddress(address);
+    pool.pool_size = 1;
+    PostgreSQL::instance()->postEvent(new PGWorkerPoolCreate("destroy_pending", PGWorkerPoolCreate::Master, pool));
+
+    // the first query is running and the second one is waiting for the connection or in the events queue
+    WorkerHandler::instance().set_expected_events({ PGEvent::ResultError, PGEvent::ResultError });
+    for (auto token : { "token destroy pending 1", "token destroy pending 2" }) {
+        PGQueryData qdata("destroy_pending", "SELECT pg_sleep(1)", false, WORKER_HANDLER_QUEUE, token);
+        PostgreSQL::instance()->postEvent(new PGExecute(qdata, PGTransactionData()));
+    }
+    PostgreSQL::instance()->postEvent(new PGWorkerDestroy("destroy_pending"));
+
+    WorkerHandler::instance().run();
+}
+
+TEST_F(PostgresqlTest, WorkerStoppedQueueTest)
+{
+    PoolWorkerThread worker("stopped_queue", PostgreSQL::instance()->getWorkerQueueName("stopped_queue"));
+    ASSERT_EQ(worker.init(false), 0);
+
+    // the stop event is ready before the task, so the loop exits without processing the events queue
+    worker.on_stop();
+    WorkerHandler::instance().set_expected_events({ PGEvent::ResultError });
+    PGQueryData qdata("stopped_queue", BACKEND, false, WORKER_HANDLER_QUEUE, "token stopped queue");
+    worker.postEvent(new PGExecute(qdata, PGTransactionData()));
+
+    // run the loop in a separate thread to not rename the tester thread
+    std::thread th([&worker]() { worker.run(); });
+    th.join();
+    AmEventDispatcher::instance()->delEventQueue(worker.getQueueName());
+
+    WorkerHandler::instance().run();
+}
+
 TEST_F(PostgresqlTest, WorkerRpcDestroyedWorkerTest)
 {
     PGPool pool    = GetPoolByAddress(address);

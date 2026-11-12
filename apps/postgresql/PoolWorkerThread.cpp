@@ -19,6 +19,7 @@ PoolWorkerThread::PoolWorkerThread(const string &name, const string &queue_name)
     : AmEventFdQueue(this)
     , ShutdownHandler(name, queue_name)
     , epoll_fd(-1)
+    , stopped(false)
 {
 }
 
@@ -94,6 +95,11 @@ void PoolWorkerThread::run()
 
         checkFinished();
     } while (running);
+
+    // reply to not finished events
+    stopped = true;
+    processEvents();
+    worker->failTransactions("worker is stopped");
 
     DBG3("worker %s thread stopped", name.c_str());
 }
@@ -183,6 +189,11 @@ void PoolWorkerThread::replyError(const string &error, const string &sender_id, 
 
 bool PoolWorkerThread::checkShutdown(const string &sender_id, const string &token)
 {
+    if (stopped) {
+        replyError("worker is stopped", sender_id, token);
+        return false;
+    }
+
     if (finished) {
         replyError("worker is shutting down", sender_id, token);
         return false;

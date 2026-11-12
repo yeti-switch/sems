@@ -891,6 +891,30 @@ void PoolWorker::onFireTransaction(const TransContainer &trans)
     canceled.inc((long long)trans.trans->get_size());
 }
 
+void PoolWorker::failTransactions(const string &error)
+{
+    auto fail = [this, &error](const TransContainer &trans) {
+        if (trans.sender_id.empty())
+            return;
+
+        auto *ev = new PGResponseError(error, trans.token);
+
+        if (log_events) {
+            if (auto s = pg_log::print_pg_event(ev))
+                DBG("%s", s->c_str());
+        }
+
+        AmSessionContainer::instance()->postEvent(trans.sender_id, ev);
+    };
+
+    for (auto &trans : transactions)
+        fail(trans);
+    for (auto &trans : queue)
+        fail(trans);
+    for (auto &trans : retransmit_q)
+        fail(trans);
+}
+
 void PoolWorker::onErrorTransaction(const TransContainer &trans, const string &error)
 {
     ERROR("pg connection %s/%s:%p/%s transaction error: '%s', transaction size:%d, query:%s", name.c_str(),
