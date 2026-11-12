@@ -8,8 +8,6 @@
 
 #include "conn/Connection.h"
 
-
-#include "query/QueryChain.h"
 #include "query/QueryParams.h"
 
 #include "pg_log.h"
@@ -73,23 +71,6 @@ void PostgreSQL::dispose()
         delete _instance;
     }
     _instance = nullptr;
-}
-
-IQuery *PostgreSQL::preproces_PGParamExecute(const PGParamExecute &e)
-{
-    QueryParams *qparams = new QueryParams(e.qdata.info[0].query, e.qdata.info[0].single, e.prepared);
-    qparams->addParams(getParams(e.qdata.info[0].params));
-    IQuery *query = qparams;
-    if (e.qdata.info.size() > 1) {
-        QueryChain *chain = new QueryChain(query);
-        for (size_t i = 1; i < e.qdata.info.size(); i++) {
-            qparams = new QueryParams(e.qdata.info[i].query, e.qdata.info[i].single, e.prepared);
-            qparams->addParams(getParams(e.qdata.info[i].params));
-            chain->addQuery(qparams);
-        }
-        query = chain;
-    }
-    return query;
 }
 
 PostgreSQL::PostgreSQL()
@@ -568,8 +549,14 @@ PoolWorkerThread *PostgreSQL::getEventWorker(AmEvent *ev)
             return getWorker(e->qdata);
         break;
     case PGEvent::ParamExecute:
-        if (PGParamExecute *e = dynamic_cast<PGParamExecute *>(ev))
-            return getWorker(e->qdata);
+        if (PGParamExecute *e = dynamic_cast<PGParamExecute *>(ev)) {
+            auto *worker = getWorker(e->qdata);
+            if (!worker) {
+                delete e->query;
+                e->query = nullptr;
+            }
+            return worker;
+        }
         break;
     case PGEvent::Prepare:
         if (PGPrepare *e = dynamic_cast<PGPrepare *>(ev))

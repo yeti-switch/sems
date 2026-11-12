@@ -772,32 +772,14 @@ void PoolWorker::configure(const PGWorkerConfig &e)
                 ERROR("skip empty PGExecute initial query");
                 continue;
             }
-            query = new QueryParams(e.qdata.info[0].query, e.qdata.info[0].single, false);
-            if (e.qdata.info.size() > 1) {
-                QueryChain *chain = new QueryChain(query);
-                for (size_t i = 1; i < e.qdata.info.size(); i++) {
-                    chain->addQuery(new QueryParams(e.qdata.info[i].query, e.qdata.info[i].single, false));
-                }
-                query = chain;
-            }
+            query = preproces_PGExecute(e);
         } else {
             auto &e = std::get<PGParamExecute>(initial_query);
             if (e.qdata.info.empty()) {
                 ERROR("skip empty PGParamExecute initial query");
                 continue;
             }
-            QueryParams *qparams = new QueryParams(e.qdata.info[0].query, e.qdata.info[0].single, e.prepared);
-            qparams->addParams(getParams(e.qdata.info[0].params));
-            query = qparams;
-            if (e.qdata.info.size() > 1) {
-                QueryChain *chain = new QueryChain(query);
-                for (size_t i = 1; i < e.qdata.info.size(); i++) {
-                    qparams = new QueryParams(e.qdata.info[i].query, e.qdata.info[i].single, e.prepared);
-                    qparams->addParams(getParams(e.qdata.info[i].params));
-                    chain->addQuery(qparams);
-                }
-                query = chain;
-            }
+            query = preproces_PGParamExecute(e);
         }
 
         init_queries.emplace_back(query);

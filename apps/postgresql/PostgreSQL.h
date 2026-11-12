@@ -138,8 +138,6 @@ class PostgreSQL : public AmThread,
     PGBindings external_bindings;
 
   public:
-    static IQuery *preproces_PGParamExecute(const PGParamExecute &e);
-
     PostgreSQL();
     ~PostgreSQL();
 

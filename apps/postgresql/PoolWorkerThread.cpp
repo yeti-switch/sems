@@ -9,7 +9,6 @@
 #include "trans/DbTransaction.h"
 #include "trans/PreparedTransaction.h"
 
-#include "query/QueryChain.h"
 #include "query/QueryParams.h"
 
 #include "pg_log.h"
@@ -208,14 +207,7 @@ void PoolWorkerThread::onSimpleExecute(const PGExecute &e)
     if (!checkQueryData(e.qdata))
         return;
 
-    IQuery *query = new QueryParams(e.qdata.info[0].query, e.qdata.info[0].single, false);
-    if (e.qdata.info.size() > 1) {
-        QueryChain *chain = new QueryChain(query);
-        for (size_t i = 1; i < e.qdata.info.size(); i++) {
-            chain->addQuery(new QueryParams(e.qdata.info[i].query, e.qdata.info[i].single, false));
-        }
-        query = chain;
-    }
+    IQuery *query = preproces_PGExecute(e);
 
     Transaction *trans = 0;
     if (!e.tdata.use_transaction)
@@ -235,7 +227,7 @@ void PoolWorkerThread::onParamExecute(const PGParamExecute &e)
     }
 
     // use preprocessed query if available
-    auto query = e.query ? e.query : PostgreSQL::preproces_PGParamExecute(e);
+    auto query = e.query ? e.query : preproces_PGParamExecute(e);
 
     Transaction *trans = 0;
     if (!e.tdata.use_transaction)

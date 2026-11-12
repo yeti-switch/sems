@@ -25,3 +25,6 @@ class QueryParams : public Query {
         return q;
     }
 };
+
+IQuery *preproces_PGExecute(const PGExecute &e);
+IQuery *preproces_PGParamExecute(const PGParamExecute &e);
