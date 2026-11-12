@@ -485,9 +485,11 @@ void PostgreSQL::process_jsonrpc_request(JsonRpcRequestEvent &request)
         string      func        = request.params[1].asCStr();
         PGQueryData qdata(worker_name, func, false, events_queue_name, AmSession::getNewId());
 
-        PoolWorkerThread *worker = getWorker(qdata);
-        if (!worker)
+        PoolWorkerThread *worker = getWorker(worker_name);
+        if (!worker) {
+            postJsonRpcReply(request, "worker not found", true);
             break;
+        }
 
         auto *ev         = new PGParamExecute(qdata, PGTransactionData(), true);
         auto &query_info = ev->qdata.info[0];
@@ -499,22 +501,17 @@ void PostgreSQL::process_jsonrpc_request(JsonRpcRequestEvent &request)
     }
 }
 
-PoolWorkerThread *PostgreSQL::getWorker(const PGQueryData &e)
+void PostgreSQL::replyError(const string &error, const string &sender_id, const string &token)
 {
-    auto it = workers.find(e.worker_name);
-    if (it == workers.end()) {
-        ERROR("worker %s not found", e.worker_name.c_str());
-        if (!e.sender_id.empty()) {
-            auto *ev = new PGResponseError("worker not found", e.token);
+    if (sender_id.empty())
+        return;
 
-            if (log_pg_events)
-                pg_log::log_pg_event(ev);
+    auto *ev = new PGResponseError(error, token);
 
-            AmSessionContainer::instance()->postEvent(e.sender_id, ev);
-        }
-        return nullptr;
-    }
-    return it->second;
+    if (log_pg_events)
+        pg_log::log_pg_event(ev);
+
+    AmSessionContainer::instance()->postEvent(sender_id, ev);
 }
 
 PoolWorkerThread *PostgreSQL::getWorker(const string &worker_name)
@@ -545,13 +542,18 @@ PoolWorkerThread *PostgreSQL::getEventWorker(AmEvent *ev)
             return getWorker(e->worker_name);
         break;
     case PGEvent::SimpleExecute:
-        if (PGExecute *e = dynamic_cast<PGExecute *>(ev))
-            return getWorker(e->qdata);
+        if (PGExecute *e = dynamic_cast<PGExecute *>(ev)) {
+            auto *worker = getWorker(e->qdata.worker_name);
+            if (!worker)
+                replyError("worker not found", e->qdata.sender_id, e->qdata.token);
+            return worker;
+        }
         break;
     case PGEvent::ParamExecute:
         if (PGParamExecute *e = dynamic_cast<PGParamExecute *>(ev)) {
-            auto *worker = getWorker(e->qdata);
+            auto *worker = getWorker(e->qdata.worker_name);
             if (!worker) {
+                replyError("worker not found", e->qdata.sender_id, e->qdata.token);
                 delete e->query;
                 e->query = nullptr;
             }
@@ -563,8 +565,12 @@ PoolWorkerThread *PostgreSQL::getEventWorker(AmEvent *ev)
             return getWorker(e->worker_name);
         break;
     case PGEvent::PrepareExec:
-        if (PGPrepareExec *e = dynamic_cast<PGPrepareExec *>(ev))
-            return getWorker(PGQueryData(e->worker_name, e->sender_id, e->token));
+        if (PGPrepareExec *e = dynamic_cast<PGPrepareExec *>(ev)) {
+            auto *worker = getWorker(e->worker_name);
+            if (!worker)
+                replyError("worker not found", e->sender_id, e->token);
+            return worker;
+        }
         break;
     case AdditionalTypeEvent::Reset:
         if (ResetEvent *e = dynamic_cast<ResetEvent *>(ev))

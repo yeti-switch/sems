@@ -120,8 +120,8 @@ class PostgreSQL : public AmThread,
 
     int init();
 
-    PoolWorkerThread *getWorker(const PGQueryData &e);
     PoolWorkerThread *getWorker(const string &worker_name);
+    void              replyError(const string &error, const string &sender_id, const string &token);
     PoolWorkerThread *getEventWorker(AmEvent *ev);
     PoolWorkerThread *createWorker(const string &worker_name);
     void              destroyWorker(PoolWorkerThread *worker);
