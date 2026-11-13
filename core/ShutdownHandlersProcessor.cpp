@@ -26,7 +26,7 @@ void ShutdownHandlersProcessor::registerShutdownHandler(ShutdownHandler *handler
     AmLock l(mutex);
     handlers.emplace_back(handler);
 
-    if (AmConfig.shutdown_mode)
+    if (shutdown_requested)
         handler->setShutdownMode();
 }
 
@@ -41,7 +41,7 @@ void ShutdownHandlersProcessor::unregisterShutdownHandler(ShutdownHandler *handl
     bool was_finished = handler->isFinished();
     handlers.erase(it);
 
-    if (AmConfig.shutdown_mode && !was_finished)
+    if (shutdown_requested && !was_finished)
         shutdownIfFinished();
 }
 
@@ -60,6 +60,8 @@ void ShutdownHandlersProcessor::onHandlerFinished(ShutdownHandler *handler)
 void ShutdownHandlersProcessor::onShutdownRequested()
 {
     AmLock l(mutex);
+
+    shutdown_requested = true;
 
     for (auto h : handlers)
         h->clearFinished();
@@ -80,6 +82,8 @@ void ShutdownHandlersProcessor::onShutdownRequested()
 void ShutdownHandlersProcessor::onShutdownCancelled()
 {
     AmLock l(mutex);
+
+    shutdown_requested = false;
 
     for (auto h : handlers) {
         h->clearFinished();

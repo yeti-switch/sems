@@ -9,6 +9,7 @@
 class ShutdownHandlersProcessor {
     std::vector<ShutdownHandler *> handlers;
     AmMutex                        mutex;
+    bool                           shutdown_requested = false;
 
     void shutdownIfFinished();
 

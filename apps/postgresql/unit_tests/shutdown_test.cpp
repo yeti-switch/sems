@@ -205,3 +205,25 @@ TEST_F(PostgresqlTest, WorkerShutdownBeforeDispatcherTest)
     PostgreSQL::instance()->postEvent(new AmSystemEvent(AmSystemEvent::GracefulShutdownRequested));
     ASSERT_TRUE(waitWorkerShutdownStatus(WORKER_POOL_NAME, isFinished));
 }
+
+TEST_F(PostgresqlTest, WorkerShutdownSessionsDrainingTest)
+{
+    // shutdown mode is set, but handlers are not requested to finish while sessions are active
+    AmConfig.shutdown_mode = true;
+
+    createWorker("shutdown_draining", address);
+    ASSERT_TRUE(waitWorkerReady("shutdown_draining"));
+    EXPECT_TRUE(waitWorkerShutdownStatus("shutdown_draining", [](const AmArg &s) {
+        return isArgStruct(s) && !s["shutdown_mode"].asBool() && !s["finished"].asBool();
+    }));
+
+    WorkerHandler::instance().set_expected_events({ PGEvent::Result });
+    PGQueryData qdata("shutdown_draining", "SELECT 1", false, WORKER_HANDLER_QUEUE, "token shutdown draining test");
+    PostgreSQL::instance()->postEvent(new PGExecute(qdata, PGTransactionData()));
+    WorkerHandler::instance().run();
+
+    AmConfig.shutdown_mode = false;
+
+    PostgreSQL::instance()->postEvent(new PGWorkerDestroy("shutdown_draining"));
+    ASSERT_TRUE(waitWorkerShutdownStatus("shutdown_draining", [](const AmArg &s) { return isArgUndef(s); }));
+}
