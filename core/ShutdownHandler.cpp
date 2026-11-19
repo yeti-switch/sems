@@ -2,10 +2,13 @@
 
 #include "ShutdownHandlersProcessor.h"
 #include "AmLcConfig.h"
+#include "AmSessionContainer.h"
 
-ShutdownHandler::ShutdownHandler(const std::string &name, const std::string &queue_name)
+ShutdownHandler::ShutdownHandler(const std::string &name, const std::string &queue_name,
+                                 AmEventQueueInterface *events_queue)
     : name(name)
     , queue_name(queue_name)
+    , events_queue(events_queue)
     , finished(false)
     , shutdown_mode(false)
     , tasks_count(0)
@@ -41,4 +44,14 @@ void ShutdownHandler::onShutdownRequested()
 void ShutdownHandler::onShutdownCancelled()
 {
     shutdown_mode = false;
+}
+
+bool ShutdownHandler::postShutdownEvent(AmEvent *ev)
+{
+    if (events_queue) {
+        events_queue->postEvent(ev);
+        return true;
+    }
+
+    return AmSessionContainer::instance()->postEvent(queue_name, ev);
 }

@@ -21,5 +21,7 @@ class ShutdownHandlersProcessor {
     void onShutdownRequested();
     void onShutdownCancelled();
 
+    bool postShutdownEvent(const std::string &queue_name, AmEvent *ev);
+
     void getStatus(AmArg &status);
 };

@@ -190,8 +190,9 @@ TEST_F(PostgresqlTest, WorkerShutdownBeforeDispatcherTest)
     AmConfig.shutdown_mode = true;
 
     // the worker gets the shutdown request before the dispatcher
-    AmSessionContainer::instance()->postEvent(PostgreSQL::instance()->getWorkerQueueName(WORKER_POOL_NAME),
-                                              new AmSystemEvent(AmSystemEvent::GracefulShutdownRequested));
+    ASSERT_TRUE(AmConfig.shutdown_handlers_processor.postShutdownEvent(
+        PostgreSQL::instance()->getWorkerQueueName(WORKER_POOL_NAME),
+        new AmSystemEvent(AmSystemEvent::GracefulShutdownRequested)));
     ASSERT_TRUE(waitWorkerShutdownStatus(WORKER_POOL_NAME, isNotFinished));
 
     // the task from the dispatcher queue is executed

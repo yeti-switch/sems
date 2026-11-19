@@ -618,8 +618,6 @@ PoolWorkerThread *PostgreSQL::createWorker(const string &worker_name)
 
 void PostgreSQL::destroyWorker(PoolWorkerThread *worker)
 {
-    // stop accepting events before the thread stop
-    AmEventDispatcher::instance()->delEventQueue(worker->getQueueName());
     worker->stop(true);
     delete worker;
 }

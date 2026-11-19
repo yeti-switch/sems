@@ -1,7 +1,6 @@
 #include "ShutdownHandlersProcessor.h"
 
 #include "AmLcConfig.h"
-#include "AmSessionContainer.h"
 #include "AmEvent.h"
 
 #include <signal.h>
@@ -67,9 +66,7 @@ void ShutdownHandlersProcessor::onShutdownRequested()
         h->clearFinished();
 
     for (auto h : handlers) {
-        if (!AmSessionContainer::instance()->postEvent(h->getQueueName(),
-                                                       new AmSystemEvent(AmSystemEvent::GracefulShutdownRequested)))
-        {
+        if (!h->postShutdownEvent(new AmSystemEvent(AmSystemEvent::GracefulShutdownRequested))) {
             // failed to post event to the graceful shutdown handler queue
             // consider it finished
             h->setFinished();
@@ -87,9 +84,21 @@ void ShutdownHandlersProcessor::onShutdownCancelled()
 
     for (auto h : handlers) {
         h->clearFinished();
-        AmSessionContainer::instance()->postEvent(h->getQueueName(),
-                                                  new AmSystemEvent(AmSystemEvent::GracefulShutdownCancelled));
+        h->postShutdownEvent(new AmSystemEvent(AmSystemEvent::GracefulShutdownCancelled));
     }
+}
+
+bool ShutdownHandlersProcessor::postShutdownEvent(const std::string &queue_name, AmEvent *ev)
+{
+    AmLock l(mutex);
+
+    for (auto h : handlers) {
+        if (h->getQueueName() == queue_name)
+            return h->postShutdownEvent(ev);
+    }
+
+    delete ev;
+    return false;
 }
 
 void ShutdownHandlersProcessor::getStatus(AmArg &status)

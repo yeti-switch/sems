@@ -1,6 +1,5 @@
 #include "PoolWorkerThread.h"
 
-#include <AmEventDispatcher.h>
 #include <AmSessionContainer.h>
 
 #include "PostgreSQL.h"
@@ -17,7 +16,7 @@
 
 PoolWorkerThread::PoolWorkerThread(const string &name, const string &queue_name)
     : AmEventFdQueue(this)
-    , ShutdownHandler(name, queue_name)
+    , ShutdownHandler(name, queue_name, this)
     , epoll_fd(-1)
     , stopped(false)
 {
@@ -47,11 +46,6 @@ int PoolWorkerThread::init(const PoolWorkerSettings &settings)
     worker = std::make_unique<PoolWorker>(name, epoll_fd);
     worker->init();
     worker->setSettings(settings);
-
-    if (!AmEventDispatcher::instance()->addEventQueue(queue_name, this)) {
-        ERROR("worker %s: failed to register events queue %s", name.c_str(), queue_name.c_str());
-        return -1;
-    }
 
     return 0;
 }

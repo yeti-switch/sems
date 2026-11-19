@@ -4,6 +4,8 @@
 #include <cstdint>
 
 class ShutdownHandlersProcessor;
+class AmEventQueueInterface;
+struct AmEvent;
 
 class ShutdownHandler {
   protected:
@@ -11,6 +13,8 @@ class ShutdownHandler {
     std::string name;
     // queue name for GracefulShutdownRequested, GracefulShutdownCancelled events
     std::string queue_name;
+    // optional queue for the shutdown events (events are posted directly to it)
+    AmEventQueueInterface *events_queue;
 
     // flag which is managed by ShutdownHandlersProcessor
     // terminate application if all handlers are finished
@@ -28,7 +32,8 @@ class ShutdownHandler {
     virtual uint64_t get_active_tasks_count() = 0;
 
   public:
-    ShutdownHandler(const std::string &name, const std::string &queue_name);
+    ShutdownHandler(const std::string &name, const std::string &queue_name,
+                    AmEventQueueInterface *events_queue = nullptr);
     virtual ~ShutdownHandler();
 
     void onShutdownRequested();
@@ -39,6 +44,10 @@ class ShutdownHandler {
     void setFinished() { finished = true; }
     void clearFinished() { finished = false; }
     void setShutdownMode() { shutdown_mode = true; }
+
+    // post the shutdown event to the handler queue. takes ownership of ev
+    // return false if the event was not posted
+    bool postShutdownEvent(AmEvent *ev);
 
     // must be called at places where the active tasks count could be decreased
     void checkFinished();

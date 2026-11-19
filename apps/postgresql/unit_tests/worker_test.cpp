@@ -658,7 +658,6 @@ TEST_F(PostgresqlTest, WorkerStoppedQueueTest)
     // run the loop in a separate thread to not rename the tester thread
     std::thread th([&worker]() { worker.run(); });
     th.join();
-    AmEventDispatcher::instance()->delEventQueue(worker.getQueueName());
 
     WorkerHandler::instance().run();
 }
