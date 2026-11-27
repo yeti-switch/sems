@@ -1012,9 +1012,7 @@ int trsp_server_socket::bind(const string &bind_ip, unsigned short bind_port)
         return -1;
     }
 
-    if (((addr.ss_family == AF_INET) && (SAv4(&addr)->sin_addr.s_addr == INADDR_ANY)) ||
-        ((addr.ss_family == AF_INET6) && IN6_IS_ADDR_UNSPECIFIED(&SAv6(&addr)->sin6_addr)))
-    {
+    if (am_is_null_addr(&addr)) {
 
         ERROR("Sorry, we cannot bind to 'ANY' address");
         return -1;

@@ -49,6 +49,13 @@ using std::string;
  */
 int am_inet_pton(const char *src, struct sockaddr_storage *dst);
 
+/** @return true for the null address (0.0.0.0 or ::) */
+static inline bool am_is_null_addr(const sockaddr_storage *addr)
+{
+    return (addr->ss_family == AF_INET && SAv4(addr)->sin_addr.s_addr == INADDR_ANY) ||
+           (addr->ss_family == AF_INET6 && IN6_IS_ADDR_UNSPECIFIED(&SAv6(addr)->sin6_addr));
+}
+
 /**
  * Print a string representation of the IP address in 'addr'.
  *

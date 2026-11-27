@@ -124,7 +124,11 @@ void AmStreamConnection::resolveRemoteAddress(const string &remote_addr, int rem
     if (addr_type == AT_V6) {
         priority = IPv6_only;
     }
-    if (!remote_addr.empty() && resolver::instance()->resolve_name(remote_addr, &dh, &ss, priority) < 0) {
+    if (am_inet_pton(remote_addr.c_str(), &ss) && am_is_null_addr(&ss)) {
+        // null address (hold) of either family: take the null address of the transport's own
+        memset(&ss, 0, sizeof(ss));
+        ss.ss_family = addr_type == AT_V6 ? AF_INET6 : AF_INET;
+    } else if (!remote_addr.empty() && resolver::instance()->resolve_name(remote_addr, &dh, &ss, priority) < 0) {
         WARN("Address not valid (host: %s).", remote_addr.c_str());
         throw string("invalid address") + remote_addr;
     }
@@ -141,8 +145,7 @@ void AmStreamConnection::resolveRemoteAddress(const string &remote_addr, int rem
     }
     raddr_learned = false;
 
-    mute = ((r_addr.ss_family == AF_INET) && (SAv4(&r_addr)->sin_addr.s_addr == INADDR_ANY)) ||
-           ((r_addr.ss_family == AF_INET6) && IN6_IS_ADDR_UNSPECIFIED(&SAv6(&r_addr)->sin6_addr));
+    mute = am_is_null_addr(&r_addr);
 }
 
 void AmStreamConnection::process_packet(uint8_t *data, unsigned int size, struct sockaddr_storage *recv_addr,

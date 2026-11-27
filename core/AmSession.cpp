@@ -1216,8 +1216,14 @@ bool AmSession::getSdpAnswer(const AmSdp &offer, AmSdp &answer)
 
     AddressType addrtype = AT_V4;
 
+    // null address (hold) carries no family to follow: keep the current one
+    auto conn_addrtype = [this](const SdpConnection &c) {
+        sockaddr_storage ss;
+        return am_inet_pton(c.address.c_str(), &ss) && am_is_null_addr(&ss) ? getLocalMediaAddressType() : c.addrType;
+    };
+
     if (!offer.conn.address.empty()) {
-        addrtype                     = offer.conn.addrType;
+        addrtype                     = conn_addrtype(offer.conn);
         connection_line_is_processed = true;
     }
 
@@ -1259,7 +1265,7 @@ bool AmSession::getSdpAnswer(const AmSdp &offer, AmSdp &answer)
                 if (m.conn.address.empty()) {
                     throw Exception(488, "missed c= line");
                 }
-                addrtype                     = m.conn.addrType;
+                addrtype                     = conn_addrtype(m.conn);
                 connection_line_is_processed = true;
             }
 
