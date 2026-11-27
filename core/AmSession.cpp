@@ -947,6 +947,12 @@ void AmSession::process(AmEvent *ev)
 
     MediaEstablishedEvent *media_est_ev = dynamic_cast<MediaEstablishedEvent *>(ev);
     if (media_est_ev) {
+        // one endpoint per event
+        auto *stream = media_est_ev->media_indexes.empty()
+                           ? nullptr
+                           : RTPStream(static_cast<unsigned>(media_est_ev->media_indexes.front()));
+        if (stream && stream->getEndpoint()->getCurRtpTrans())
+            setRtpProtoId(stream->getEndpoint()->getCurRtpTrans()->getLocalProtoId());
         onMediaEstablished(media_est_ev->setup_time_ms, media_est_ev->media_indexes);
         return;
     }
@@ -1274,6 +1280,8 @@ bool AmSession::getSdpAnswer(const AmSdp &offer, AmSdp &answer)
                 // no compatible media found
                 throw Exception(488, "no compatible payload");
             }
+
+            setRtpProtoId(stream->getEndpoint()->getCurRtpTrans()->getLocalProtoId());
 
             if (conn_addr.empty()) // c= from an active stream
                 conn_addr = stream->getEndpoint()->getLocalAddress();
