@@ -1,3 +1,9 @@
+sems (1.222.0) stable; urgency=low
+  * postgresql: separate thread for each worker
+  * core: sync session rtp proto id with the current media transport
+  * core: shutdown handlers fixes
+ -- Michael Furmur <furmur@pm.me>  Mon, 30 Nov 2026 14:42:16 +0200
+
 sems (1.221.1) stable; urgency=low
   * tls_trsp: fix peer_names collecting with botan 3.14.1
  -- Michael Furmur <furmur@pm.me>  Tue, 17 Nov 2026 15:29:43 +0200
