@@ -520,8 +520,8 @@ bool JsonRpcServer::execRpc(const string &connection_id, const string &method, c
         rpc_res["jsonrpc"] = "2.0";
     } catch (const JsonRpcError &e) {
         INFO("got JsonRpcError. code %d, message '%s', data: '%s', method: %s, id: %s, params: '%s'", e.code,
-             e.message.c_str(), AmArg::print(e.data).c_str(), method.c_str(),
-             isArgCStr(id) ? id.asCStr() : int2str(id.asInt()).c_str(), AmArg::print(params).c_str());
+             e.message.c_str(), AmArg::print(e.data).c_str(), method.c_str(), id.print().c_str(),
+             params.print().c_str());
         rpc_res["error"]            = AmArg();
         rpc_res["error"]["code"]    = e.code;
         rpc_res["error"]["message"] = e.message;

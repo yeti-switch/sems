@@ -695,8 +695,7 @@ TEST_F(PostgresqlTest, WorkerReconnectErrorTest)
             return;
         AmArg arg;
         worker.getStats(arg);
-        if (arg["master"]["connections"][0]["status"].asInt() == CONNECTION_OK ||
-            arg["master"]["connections"][1]["status"].asInt() == CONNECTION_OK)
+        if (arg["master"]["connections"][0]["status"].asInt() == CONNECTION_OK)
             break;
     }
 
@@ -733,8 +732,7 @@ TEST_F(PostgresqlTest, WorkerReconnectErrorTest)
             return;
         AmArg arg;
         worker.getStats(arg);
-        if (arg["master"]["connections"][0]["status"].asInt() == CONNECTION_OK ||
-            arg["master"]["connections"][1]["status"].asInt() == CONNECTION_OK)
+        if (arg["master"]["connections"][0]["status"].asInt() == CONNECTION_OK)
             break;
     }
 }

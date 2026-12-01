@@ -35,6 +35,7 @@
 #include <string>
 #include <map>
 #include <initializer_list>
+#include <variant>
 
 #include "atomic_types.h"
 
@@ -103,22 +104,22 @@ class AmArg : public AmObject {
         AmArg &arg() const;
     };
 
-    Type type;
-
-    // value
-    union {
-        long int      v_int;
-        long long int v_long;
-        bool          v_bool;
-        double        v_double;
-        const char   *v_cstr;
-        AmObject     *v_obj;
-        AmDynInvoke  *v_inv;
-        ArgBlob      *v_blob;
-        ValueArray   *v_array;
-        ValueStruct  *v_struct;
-        ValueRef     *v_ref;
-    };
+    // clang-format off
+    std::variant<
+        std::monostate, // Undef
+        long int,
+        long long int,
+        bool,
+        double,
+        char *,
+        AmObject *,
+        AmDynInvoke *,
+        ArgBlob *,
+        ValueArray *,
+        ValueStruct *,
+        ValueRef *>
+    _data;
+    // clang-format on
 
     void invalidate();
 
@@ -139,17 +140,18 @@ class AmArg : public AmObject {
     AmArg(AmDynInvoke *v);
 
     // convenience constructors
-    AmArg(std::vector<std::string> &v);
+    AmArg(const std::vector<std::string> &v);
     AmArg(const std::vector<int> &v);
     AmArg(const std::vector<double> &v);
-    AmArg(std::map<std::string, std::string> &v);
-    AmArg(std::map<std::string, AmArg> &v);
+    AmArg(const std::map<std::string, std::string> &v);
+    AmArg(const std::map<std::string, AmArg> &v);
 
     template <typename... Args> AmArg &assign_array(Args &&...args)
     {
         invalidate();
         assertArray();
-        (v_array->emplace_back(std::forward<Args>(args)), ...);
+        auto &arr = *std::get<Array>(_data);
+        (arr.emplace_back(std::forward<Args>(args)), ...);
         return *this;
     }
 
@@ -157,8 +159,9 @@ class AmArg : public AmObject {
     {
         invalidate();
         assertArray();
+        auto &arr = *std::get<Array>(_data);
         for (const auto &it : l) {
-            v_array->emplace_back(it);
+            arr.emplace_back(it);
         }
         return *this;
     }
@@ -192,37 +195,37 @@ class AmArg : public AmObject {
 
     void assertType(Type expected_type) const;
 
-    template <Type _type_id> bool is() const { return type == _type_id; }
+    template <Type _type_id> bool is() const { return _data.index() == _type_id; }
     bool                          isNumber() const;
 
     void   setBorrowedPointer(AmObject *v);
     AmArg &getReferencedValue() const;
 
-    int          asInt() const { return (int)v_int; }
-    long int     asLong() const { return v_int; }
-    long long    asLongLong() const { return v_long; }
-    bool         asBool() const { return v_bool; }
-    double       asDouble() const { return v_double; }
-    const char  *asCStr() const { return v_cstr; }
-    AmObject    *asObject() const { return v_obj; }
-    AmDynInvoke *asDynInv() const { return v_inv; }
-    ArgBlob     *asBlob() const { return v_blob; }
-    ValueStruct *asStruct() const { return v_struct; }
+    int          asInt() const { return asNumber<int>(); }
+    long int     asLong() const { return asNumber<long int>(); }
+    long long    asLongLong() const { return asNumber<long long>(); }
+    bool         asBool() const { return std::get<Bool>(_data); }
+    double       asDouble() const { return std::get<Double>(_data); }
+    const char  *asCStr() const { return std::get<CStr>(_data); }
+    AmObject    *asObject() const { return std::get<AObject>(_data); }
+    AmDynInvoke *asDynInv() const { return std::get<ADynInv>(_data); }
+    ArgBlob     *asBlob() const { return std::get<Blob>(_data); }
+    ValueStruct *asStruct() const { return std::get<Struct>(_data); }
 
     template <typename T> T asNumber() const
     {
-        switch (type) {
-        case Int:      return static_cast<T>(v_int);
-        case LongLong: return static_cast<T>(v_long);
-        case Double:   return static_cast<T>(v_double);
+        switch (_data.index()) {
+        case Int:      return static_cast<T>(std::get<Int>(_data));
+        case LongLong: return static_cast<T>(std::get<LongLong>(_data));
+        case Double:   return static_cast<T>(std::get<Double>(_data));
         default:       throw TypeMismatchException();
         }
     }
 
-    size_t getAllocatedSize();
+    size_t getAllocatedSize() const;
 
-    short              getType() const { return type; }
-    const char        *getTypeStr() const { return t2str(type); }
+    short              getType() const { return _data.index(); }
+    const char        *getTypeStr() const { return t2str(_data.index()); }
     static const char *t2str(int type);
 
     static std::string print(const AmArg &a);
@@ -263,8 +266,8 @@ class AmArg : public AmObject {
     AmArg &operator[](int idx) const;
     AmArg &operator[](unsigned int idx) const;
 
-    AmArg &operator[](std::string key);
-    AmArg &operator[](std::string key) const;
+    AmArg &operator[](const std::string &key);
+    AmArg &operator[](const std::string &key) const;
     AmArg &operator[](const char *key);
     AmArg &operator[](const char *key) const;
 
@@ -327,7 +330,16 @@ std::string arg2str(const AmArg &a);
         a.assertType(AmArg::TYPE);                                                                                     \
     }
 
-define_isArg_assertArg(Undef) define_isArg_assertArg(Int) define_isArg_assertArg(LongLong) define_isArg_assertArg(Bool)
-    define_isArg_assertArg(Double) define_isArg_assertArg(CStr) define_isArg_assertArg(AObject)
-        define_isArg_assertArg(ADynInv) define_isArg_assertArg(Blob) define_isArg_assertArg(Array)
-            define_isArg_assertArg(Struct) define_isArg_assertArg(Reference)
+// clang-format off
+define_isArg_assertArg(Undef)
+define_isArg_assertArg(Int)
+define_isArg_assertArg(LongLong)
+define_isArg_assertArg(Bool)
+define_isArg_assertArg(Double)
+define_isArg_assertArg(CStr)
+define_isArg_assertArg(AObject)
+define_isArg_assertArg(ADynInv)
+define_isArg_assertArg(Blob)
+define_isArg_assertArg(Array)
+define_isArg_assertArg(Struct)
+define_isArg_assertArg(Reference)

@@ -338,18 +338,24 @@ bool json2arg(std::istream &input, AmArg &res)
         return true;
     }
 
-    if (parse_float(input, &res.v_double)) {
-        res.type = AmArg::Double;
+    union {
+        double double_val;
+        long   int_val;
+        bool   bool_val;
+    };
+
+    if (parse_float(input, &double_val)) {
+        res._data = double_val;
         return true;
     }
 
-    if (parse_number(input, &res.v_int)) {
-        res.type = AmArg::Int;
+    if (parse_number(input, &int_val)) {
+        res._data = static_cast<long int>(int_val);
         return true;
     }
 
-    if (parse_bool(input, &res.v_bool)) {
-        res.type = AmArg::Bool;
+    if (parse_bool(input, &bool_val)) {
+        res._data = bool_val;
         return true;
     }
 
