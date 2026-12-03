@@ -246,3 +246,28 @@ TEST_F(RedisTest, RedisAppRequest3)
 
     stop(redis_client);
 }
+
+TEST_F(RedisTest, RedisAppScriptLoadFail)
+{
+    RedisTestClient redis_client;
+    redis_client.start();
+
+    {
+        RedisScript         bad_script1("test_script_bad_1", "apps/redis/unit_tests/etc/test_script_bad_1.lua");
+        RedisScript         bad_script2("test_script_bad_2", "apps/redis/unit_tests/etc/test_script_bad_2.lua");
+        RedisConnectionInfo info(host, port, RedisMaster, "", "", { bad_script1, bad_script2 });
+        info.addrs.emplace_back(host, port);
+        post_to_redis_app(new RedisAddConnection(REDIS_TEST_CLIENT_QUEUE, "RedisAppScriptLoadFail1", info));
+        wait_for_cond(redis_client.disconnected);
+        redis_client.reset();
+    }
+
+    {
+        post_to_redis_app(new RedisAddConnection(REDIS_TEST_CLIENT_QUEUE, "RedisAppScriptLoadFail2",
+                                                 RedisConnectionInfo(host, port, RedisMaster)));
+        wait_for_cond(redis_client.connected);
+        redis_client.reset();
+    }
+
+    stop(redis_client);
+}

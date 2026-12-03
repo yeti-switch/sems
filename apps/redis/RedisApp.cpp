@@ -193,21 +193,21 @@ void RedisApp::process_internal_reply(RedisConnection *c, int result, const AmOb
 
     auto script_req = dynamic_cast<const RedisScriptLoadRequest *>(user_data);
     if (!script_req) {
-        conn->on_disconnect(c);
+        redis::redisAsyncDisconnect(c->get_async_context());
         return;
     }
 
     auto script = script_req->script;
     if (data.getType() != AmArg::CStr) {
         ERROR("script '%s' loaded hash with wrong type", script.name.c_str());
-        conn->on_disconnect(c);
+        redis::redisAsyncDisconnect(c->get_async_context());
         return;
     }
 
     const char *hash = data.asCStr();
     if (!hash) {
         ERROR("script '%s' loaded hash is nil", script.name.c_str());
-        conn->on_disconnect(c);
+        redis::redisAsyncDisconnect(c->get_async_context());
         return;
     }
 
@@ -303,7 +303,7 @@ void RedisApp::Connection::on_disconnect(RedisConnection *c)
     RedisConnection *connection = nullptr;
     if (next_addr_index) {
         auto addr_it = info.addrs.begin() + next_addr_index;
-        for (; addr_it != info.addrs.end(); next_addr_index++) {
+        for (; addr_it != info.addrs.end(); addr_it++, next_addr_index++) {
             if (c->reconnect(addr_it->host, addr_it->port))
                 continue;
             connection = c;
@@ -375,7 +375,7 @@ void RedisApp::Connection::load_scripts()
 
         string data;
         if (Utils::read_file_data(s.path, data) < 0) {
-            on_disconnect(redis_conn);
+            redis::redisAsyncDisconnect(redis_conn->get_async_context());
             break;
         }
 
