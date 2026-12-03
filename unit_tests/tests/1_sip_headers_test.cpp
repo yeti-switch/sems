@@ -153,3 +153,33 @@ TEST(SipHeaders, parseHeadersString)
     ASSERT_FALSE(parseHeadersString("no colon here", hdrs));
     ASSERT_EQ(hdrs.size(), 3);
 }
+
+TEST(SipHeaders, parseHeadersString_empty_lines)
+{
+    // empty line is not the end of headers
+    AmSipHeaderMap hdrs;
+    ASSERT_TRUE(parseHeadersString("\r\nAllow: INVITE, ACK\r\n\r\n\nDiversion: <sip:1@example.com>\r\n\r\n", hdrs));
+    ASSERT_EQ(hdrs, (AmSipHeaderMap{
+                        {     "Allow",         "INVITE, ACK" },
+                        { "Diversion", "<sip:1@example.com>" }
+    }));
+
+    hdrs.clear();
+    ASSERT_TRUE(parseHeadersString("\r\n", hdrs));
+    ASSERT_TRUE(parseHeadersString("\r\n\r\n", hdrs));
+    ASSERT_TRUE(hdrs.empty());
+
+    // header with empty value between the empty lines
+    ASSERT_TRUE(parseHeadersString("X-A: a\r\n\r\nX-Empty: \r\n\r\nX-B: b", hdrs));
+    ASSERT_EQ(hdrs, (AmSipHeaderMap{
+                        { "X-A", "a" },
+                        { "X-B", "b" }
+    }));
+}
+
+TEST(SipHeaders, parseHeadersString_malformed_after_empty_line)
+{
+    AmSipHeaderMap hdrs;
+    ASSERT_FALSE(parseHeadersString("X-A: a\r\n\r\nno colon here\r\nX-B: b", hdrs));
+    ASSERT_TRUE(hdrs.empty());
+}

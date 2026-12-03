@@ -186,13 +186,16 @@ string headers2string(const AmSipHeaderMap &hdrs)
 
 bool parseHeadersString(const string &hdrs_str, AmSipHeaderMap &hdrs)
 {
-    if (hdrs_str.empty())
-        return true;
-
     string             s = hdrs_str;
     list<sip_header *> parsed;
     char              *c   = s.data();
-    int                err = parse_headers(parsed, &c, c + s.size());
+    char              *end = c + s.size();
+    int                err = 0;
+
+    // parse_headers() returns on the empty line as on the end of headers. it is not the end here
+    while (c < end && !err)
+        err = parse_headers(parsed, &c, end);
+
     if (!err) {
         for (const auto *h : parsed)
             addHeader(hdrs, *h);

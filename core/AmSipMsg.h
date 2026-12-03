@@ -180,7 +180,7 @@ void addHeader(AmSipHeaderMap &hdrs, const sip_header &h);
 /** serialize to "Name: value CRLF ..." */
 string headers2string(const AmSipHeaderMap &hdrs);
 
-/** parse "Name: value CRLF ..." with sip parser and add entries to hdrs
+/** parse "Name: value CRLF ..." with sip parser and add entries to hdrs. empty lines are skipped
  *  @return false on malformed input (nothing is added then) */
 bool parseHeadersString(const string &hdrs_str, AmSipHeaderMap &hdrs);
 
