@@ -1,3 +1,7 @@
+sems (1.222.1) stable; urgency=low
+  * redis: fix connections errors handling
+ -- Michael Furmur <furmur@pm.me>  Thu, 03 Dec 2026 18:48:16 +0200
+
 sems (1.222.0) stable; urgency=low
   * postgresql: separate thread for each worker
   * core: sync session rtp proto id with the current media transport
