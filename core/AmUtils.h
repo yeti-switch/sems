@@ -384,6 +384,8 @@ int strncmp2(const char *str1, size_t len1, const char *str2, size_t len2);
 std::string escape_prometheus_label(std::string_view value);
 /** escape '"' and '\' for a SIP quoted-string (e.g. display-name); CR/LF become a space (RFC 3261 25.1) */
 std::string escape_dquoted(std::string_view value);
+/** escaped line breaks ("\\r", "\\n") -> CR, LF (e.g. headers strings from DB). other escapes are kept as is */
+std::string unescape_line_breaks(const std::string_view &value);
 
 #endif
 

@@ -1835,3 +1835,25 @@ std::string escape_dquoted(std::string_view value)
     }
     return escaped;
 }
+
+std::string unescape_line_breaks(const std::string_view &value)
+{
+    std::string ret;
+    ret.reserve(value.size());
+    for (size_t i = 0; i < value.size(); i++) {
+        if (value[i] != '\\' || i + 1 == value.size()) {
+            ret += value[i];
+            continue;
+        }
+        char c = value[++i];
+        if (c == 'r')
+            ret += '\r';
+        else if (c == 'n')
+            ret += '\n';
+        else {
+            ret += '\\';
+            ret += c;
+        }
+    }
+    return ret;
+}
