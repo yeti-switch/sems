@@ -274,9 +274,9 @@ void RedisConnectionPool::process_request_event(RedisRequest &event, RedisConnec
             persistent_reply_contexts.push_back(ctx);
 
     } else { /** FAILED */
-        if (event.session_id.empty() == false)
-            session_container->postEvent(ctx->session_id, new RedisReply(event.conn_id, RedisReply::FailedToSend,
-                                                                         AmArg(), event.user_data, event.user_type_id));
+        if (ctx->session_id.empty() == false)
+            session_container->postEvent(ctx->session_id, new RedisReply(ctx->conn_id, RedisReply::FailedToSend,
+                                                                         AmArg(), ctx->user_data, ctx->user_type_id));
         delete ctx;
     }
 }
