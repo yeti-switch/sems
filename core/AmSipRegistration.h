@@ -50,6 +50,7 @@ struct SIPRegistrationInfo {
     string              name;
     string              auth_user;
     string              pwd;
+    string              auth_realm; // empty: accept any challenge realm
     string              proxy;
     string              contact;
     string              contact_uri_params;

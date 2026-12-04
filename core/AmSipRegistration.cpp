@@ -133,6 +133,7 @@ bool SIPRegistrationInfo::init_from_amarg(const AmArg &info)
     DEF_AND_VALIDATE_OPTIONAL_STR(name);
     DEF_AND_VALIDATE_OPTIONAL_STR_ALT(auth_user, auth_username);
     DEF_AND_VALIDATE_OPTIONAL_STR_ALT(pwd, auth_password);
+    DEF_AND_VALIDATE_OPTIONAL_STR(auth_realm);
     DEF_AND_VALIDATE_OPTIONAL_STR(proxy);
     DEF_AND_VALIDATE_OPTIONAL_STR(contact);
     DEF_AND_VALIDATE_OPTIONAL_STR(contact_uri_params);
@@ -191,7 +192,9 @@ bool SIPRegistrationInfo::init_from_amarg(const AmArg &info)
 
 AmSIPRegistration::AmSIPRegistration(const string &handle, const SIPRegistrationInfo &info, const string &sess_link)
     : dlg(this)
-    , cred(info.domain, info.auth_user, info.pwd)
+    // empty auth_realm: accept any realm from the registrar challenge
+    // (it is chosen by the server and often differs from the registration domain)
+    , cred(info.auth_realm, info.auth_user, info.pwd)
     , info(info)
     , handle(handle)
     , sess_link(sess_link)
@@ -253,9 +256,9 @@ void AmSIPRegistration::setRegistrationInfo(const SIPRegistrationInfo &_info)
     DBG("updating registration info for '%s@%s'", _info.user.c_str(), _info.domain.c_str());
     info = _info;
 
-    cred.realm = info.domain;
-    cred.user  = info.user;
-    cred.pwd   = info.pwd;
+    cred.realm = info.auth_realm;
+    cred.user  = info.auth_user;
+    cred.pwd  = info.pwd;
 
     applyInfo();
 }

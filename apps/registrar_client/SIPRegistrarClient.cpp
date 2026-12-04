@@ -69,6 +69,7 @@ static void reg2arg(const map<string, AmSIPRegistration *>::iterator &it, AmArg 
     r["user"]                        = ri.user;
     r["display_name"]                = ri.name;
     r["auth_user"]                   = ri.auth_user;
+    r["auth_realm"]                  = ri.auth_realm;
     r["proxy"]                       = ri.proxy;
     r["contact"]                     = ri.contact;
     r["expires_interval"]            = ri.expires_interval;

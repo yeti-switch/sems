@@ -53,7 +53,8 @@ static AmArgHashValidator SipProbeAmArgValidator({
     { "append_headers", false, { AmArg::CStr, AmArg::Undef } },
     { "sip_interface_name", false, { AmArg::CStr, AmArg::Undef } },
     { "auth_username", false, { AmArg::CStr, AmArg::Undef } },
-    { "auth_password", false, { AmArg::CStr, AmArg::Undef } }
+    { "auth_password", false, { AmArg::CStr, AmArg::Undef } },
+    { "auth_realm", false, { AmArg::CStr, AmArg::Undef } }
 });
 
 SipSingleProbe::SipSingleProbe()
@@ -186,11 +187,14 @@ bool SipSingleProbe::initFromAmArg(const AmArg &a)
     ASSIGN_OPTIONAL_STR(sip_interface_name);
     ASSIGN_OPTIONAL_STR(auth_username);
     ASSIGN_OPTIONAL_STR(auth_password);
+    ASSIGN_OPTIONAL_STR(auth_realm);
 
     tag = AmSession::getNewId();
 
     // process variables
-    cred.realm = ruri_domain;
+    // empty auth_realm: accept any realm from the challenge
+    // (it is chosen by the server and often differs from the R-URI domain)
+    cred.realm = auth_realm;
     cred.user  = auth_username;
     cred.pwd   = auth_password;
 
@@ -373,6 +377,7 @@ void SipSingleProbe::getInfo(AmArg &a, const RequestShaper::timep &now)
     a["route_set"]          = route_set;
     a["append_headers"]     = append_headers;
     a["sip_interface_name"] = sip_interface_name;
+    a["auth_realm"]         = auth_realm;
 
     a["last_reply_code"]     = last_reply_code;
     a["last_reply_reason"]   = last_reply_reason;

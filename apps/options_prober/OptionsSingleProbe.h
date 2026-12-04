@@ -56,6 +56,7 @@ class SipSingleProbe : public AmBasicSipEventHandler, public DialogControl, publ
     string               sip_interface_name;
     string               auth_username;
     string               auth_password;
+    string               auth_realm;
 
     std::unique_ptr<AmSessionEventHandler> auth;
 
