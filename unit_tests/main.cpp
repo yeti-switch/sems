@@ -127,6 +127,8 @@ int main(int argc, char **argv)
 
     AmSessionProcessor::stop();
 
+    AmPlugIn::instance()->shutdown();
+
     resolver::instance()->clear_cache();
     resolver::dispose();
     AmPlugIn::dispose();

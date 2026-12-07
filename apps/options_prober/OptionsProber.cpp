@@ -213,6 +213,11 @@ int OptionsProber::onLoad()
     return 0;
 }
 
+void OptionsProber::onShutdown()
+{
+    stop(true);
+}
+
 void OptionsProber::onServerShutdown()
 {
     DBG3("shutdown SIP prober client");

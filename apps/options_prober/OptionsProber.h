@@ -49,7 +49,8 @@ class OptionsProber : public AmDynInvokeFactory,
     OptionsProber() = delete;
 
     // AmPluginFactory
-    int onLoad() override;
+    int  onLoad() override;
+    void onShutdown() override;
 
     // AmConfigFactory
     int configure(const std::string &config) override;
