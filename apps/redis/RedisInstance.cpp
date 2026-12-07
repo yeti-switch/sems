@@ -168,6 +168,26 @@ void redisAsyncDisconnect(redisAsyncContext *ac)
     ::redisAsyncDisconnect(context->original.ac);
 }
 
+void redisAsyncFree(redisAsyncContext *ac)
+{
+    redisInstanceContext *context = (redisInstanceContext *)ac;
+    if (!context) {
+        DBG("empty context");
+        return;
+    }
+
+    if (!context->async) {
+        ERROR("trying to free not async redis context");
+        return;
+    }
+
+    // disconnect callback, which frees the context, is called for connected contexts only
+    bool connected = context->original.ac->c.flags & REDIS_CONNECTED;
+    ::redisAsyncFree(context->original.ac);
+    if (!connected)
+        redis::redisFree(ac);
+}
+
 redisContext *redisConnectWithTimeout(const char *ip, int port, const struct timeval tv)
 {
     if (!_redis_instance_)

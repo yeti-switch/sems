@@ -34,6 +34,7 @@ redisContext      *redisConnectWithTimeout(const char *ip, int port, const struc
 redisContext      *redisConnectUnixWithTimeout(const char *path, const struct timeval tv);
 redisAsyncContext *redisAsyncConnect(const char *ip, int port);
 void               redisAsyncDisconnect(redisAsyncContext *ac);
+void               redisAsyncFree(redisAsyncContext *ac);
 void               redisAsyncSetEpollCallbacks(redisAsyncContext *ac, EpollCallbacks ev);
 void               redisFree(redisContext *ctx);
 void               redisFree(redisAsyncContext *ctx);

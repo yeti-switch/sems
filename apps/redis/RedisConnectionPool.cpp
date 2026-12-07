@@ -314,9 +314,10 @@ void RedisConnectionPool::process_internal_vrequest(RedisConnection *c, AmObject
 
 void RedisConnectionPool::process_stop_event()
 {
+    // free instead of disconnect: nobody will process replies for not finished requests
     for (auto &connection : connections)
-        if (connection->is_connected())
-            redis::redisAsyncDisconnect(connection->get_async_context());
+        if (connection->get_async_context())
+            redis::redisAsyncFree(connection->get_async_context());
 }
 
 RedisConnection *RedisConnectionPool::addConnection(const string &name, const string &host, int port)
