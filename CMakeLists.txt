@@ -303,15 +303,26 @@ add_definitions(-D_DEBUG)
 #SET(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -D_DEBUG")
 #SET(CMAKE_C_FLAGS_DEBUG   "${CMAKE_C_FLAGS_DEBUG}   -D_DEBUG")
 
-# use AddressSanitizer
+# use AddressSanitizer (+ LeakSanitizer, which ASan enables by default)
+# note: -fsanitize-memory-track-origins is a MemorySanitizer-only flag and is rejected by gcc,
+# so it must not appear here; plain -fsanitize=address is what links on both gcc and clang.
 IF(USE_ADDRESS_SANITIZER)
     add_compile_options(-fsanitize=address -fno-omit-frame-pointer -O1)
-    link_libraries(-fsanitize=address -fsanitize-memory-track-origins=2)
+    link_libraries(-fsanitize=address)
 
+    # the word-wise hash tail (core/sip/hash.cpp) deliberately reads a few bytes past the key;
+    # -DVALGRIND switches it to the byte-wise path so ASan does not flag that intentional read.
     add_definitions(-DVALGRIND)
 ELSE(USE_ADDRESS_SANITIZER)
     add_compile_options(-O2)
 ENDIF(USE_ADDRESS_SANITIZER)
+
+# use UndefinedBehaviorSanitizer (e.g. the unaligned DNS reads in parse_dns.h, SEMS #625)
+OPTION(USE_UB_SANITIZER "Use undefined behavior sanitizer" OFF)
+IF(USE_UB_SANITIZER)
+    add_compile_options(-fsanitize=undefined -fno-omit-frame-pointer -O1)
+    link_libraries(-fsanitize=undefined)
+ENDIF(USE_UB_SANITIZER)
 
 IF(USE_OBJECTS_COUNTERS)
     add_definitions(-DOBJECTS_COUNTER)
