@@ -318,9 +318,12 @@ ELSE(USE_ADDRESS_SANITIZER)
 ENDIF(USE_ADDRESS_SANITIZER)
 
 # use UndefinedBehaviorSanitizer (e.g. the unaligned DNS reads in parse_dns.h, SEMS #625)
+# Only the alignment check is made fatal (-fno-sanitize-recover=alignment): other UBSan findings
+# across this large legacy tree stay recoverable (logged, exit 0), so a dedicated UBSan job can run
+# a specific test and fail only on the alignment violation it targets, not on incidental UB.
 OPTION(USE_UB_SANITIZER "Use undefined behavior sanitizer" OFF)
 IF(USE_UB_SANITIZER)
-    add_compile_options(-fsanitize=undefined -fno-omit-frame-pointer -O1)
+    add_compile_options(-fsanitize=undefined -fno-sanitize-recover=alignment -fno-omit-frame-pointer -O1)
     link_libraries(-fsanitize=undefined)
 ENDIF(USE_UB_SANITIZER)
 
