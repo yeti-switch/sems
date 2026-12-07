@@ -21,11 +21,44 @@ class UACAuthRealmTest : public ::testing::Test {
         return "Digest realm=\"" + realm + "\", nonce=\"" + nonce + "\", algorithm=MD5";
     }
 
+    // keeps headers of the request resent with credentials instead of sending it
+    struct FakeDialog : AmBasicSipDialog {
+        AmSipHeaderMap tx_hdrs;
+
+        int sendRequest(const string &, const AmMimeBody *, const AmSipHeaderMap &hdrs, int, sip_timers_override *,
+                        sip_target_set *, unsigned int) override
+        {
+            tx_hdrs = hdrs;
+            return 0;
+        }
+    };
+
+    // request is challenged with 401/407, result is the value of the auth header in the resent request
     bool auth(const string &cred_realm, const string &challenge_realm, string &result, unsigned int code = 401)
     {
         UACAuthCred cred(cred_realm, user, password);
-        UACAuth     auth(nullptr, &cred);
-        return auth.do_auth(code, { challenge(challenge_realm) }, method, uri, nullptr, result);
+        FakeDialog  dlg;
+        UACAuth     auth(&dlg, &cred);
+
+        dlg.setRemoteUri(uri);
+
+        AmSipRequest req;
+        int          flags = 0;
+        req.method         = method;
+        req.cseq           = 1;
+        auth.onSendRequest(req, flags);
+
+        AmSipReply reply;
+        reply.code        = code;
+        reply.cseq        = req.cseq;
+        reply.cseq_method = method;
+        reply.hdrs.emplace(code == 401 ? SIP_HDR_WWW_AUTHENTICATE : SIP_HDR_PROXY_AUTHENTICATE,
+                           challenge(challenge_realm));
+        if (!auth.onSipReply(req, reply, dlg.getStatus()))
+            return false;
+
+        result = getHeader(dlg.tx_hdrs, code == 401 ? SIP_HDR_AUTHORIZATION : SIP_HDR_PROXY_AUTHORIZATION);
+        return true;
     }
 
     static string attr(const string &name, const string &value) { return name + "=\"" + value + "\""; }

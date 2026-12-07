@@ -258,7 +258,7 @@ void AmSIPRegistration::setRegistrationInfo(const SIPRegistrationInfo &_info)
 
     cred.realm = info.auth_realm;
     cred.user  = info.auth_user;
-    cred.pwd  = info.pwd;
+    cred.pwd   = info.pwd;
 
     applyInfo();
 }

@@ -101,8 +101,6 @@ struct SIPRequestInfo {
 
 /** \brief SessionEventHandler for implementing uac authentication */
 class UACAuth : public AmSessionEventHandler {
-    friend class UACAuthRealmTest; // unit tests
-
   public:
     enum allowed_qop_t { QOP_AUTH = 1, QOP_AUTH_INT = 2 };
 
