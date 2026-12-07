@@ -960,9 +960,6 @@ void AmRtpStream::rtcp_send_report(unsigned int user_ts)
     unsigned int   len;
     struct timeval now;
 
-    if (l_if < 0)
-        return;
-
     gettimeofday(&now, nullptr);
 
     rtp_stats.lock();

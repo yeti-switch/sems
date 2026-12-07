@@ -253,8 +253,9 @@ class AmRtpStream : public AmObject
     bool recent_cn_observed;
 
     /**
-     * Local interface used for this stream
-     * (index into @AmLcConfig::Ifs)
+     * Media interface requested at construction (-1: take it from the session).
+     * Not used by the stream itself, only forwarded to the endpoint in createEndpoint().
+     * Do not read it here: the resolved interface lives in the endpoint.
      */
     int l_if;
 
