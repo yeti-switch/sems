@@ -35,7 +35,7 @@
 
 int parse_cseq(sip_cseq *cseq, const char *beg, int len)
 {
-    enum { C_NUM = 0, C_NUM_SWS, C_METHOD };
+    enum { C_NUM = 0, C_NUM_SWS, C_METHOD, C_METHOD_SWS };
 
 
     const char *c   = beg;
@@ -88,7 +88,22 @@ int parse_cseq(sip_cseq *cseq, const char *beg, int len)
                 case_CR_LF;
 
             case SP:
-            case HTAB: cseq->method_str.set(beg, c - beg); return 0;
+            case HTAB:
+                cseq->method_str.set(beg, c - beg);
+                st = C_METHOD_SWS;
+                break;
+            }
+            break;
+
+        case C_METHOD_SWS:
+            switch (*c) {
+
+                case_CR_LF;
+
+            case SP:
+            case HTAB: break;
+
+            default:   return MALFORMED_SIP_MSG;
             }
             break;
 
@@ -97,15 +112,20 @@ int parse_cseq(sip_cseq *cseq, const char *beg, int len)
         case ST_LF:
         case ST_CRLF:
             switch (saved_st) {
-            case C_NUM:    cseq->num_str.set(beg, c - (st == ST_CRLF ? 2 : 1) - beg); break;
-            case C_METHOD: cseq->method_str.set(beg, c - beg); return 0;
+            case C_NUM: cseq->num_str.set(beg, c - (st == ST_CRLF ? 2 : 1) - beg); break;
+            case C_METHOD:
+                cseq->method_str.set(beg, c - (st == ST_CRLF ? 2 : 1) - beg);
+                saved_st = C_METHOD_SWS;
+                break;
             }
             st = saved_st;
             break;
         }
     }
 
-    if (st != C_METHOD)
+    if (st == C_METHOD)
+        cseq->method_str.set(beg, c - beg);
+    else if (st != C_METHOD_SWS)
         return MALFORMED_SIP_MSG;
 
     if (strncmp2(cseq->num_str.s, cseq->num_str.len, CSEQ_MAX_NUM_str, CSEQ_MAX_NUM_len) > 0) {
@@ -113,7 +133,6 @@ int parse_cseq(sip_cseq *cseq, const char *beg, int len)
         return MALFORMED_SIP_MSG;
     }
 
-    cseq->method_str.set(beg, c - beg);
     if (parse_method(&cseq->method, cseq->method_str.s, cseq->method_str.len) < 0) {
         DBG("\"%s\" method parsing failed", SIP_HDR_CSEQ);
         return MALFORMED_SIP_MSG;
