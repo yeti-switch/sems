@@ -49,7 +49,11 @@ AmEventDispatcher *AmEventDispatcher::_instance = NULL;
 
 AmEventDispatcher *AmEventDispatcher::instance()
 {
-    return _instance ? _instance : ((_instance = new AmEventDispatcher()));
+    // static initialization is thread-safe: concurrent first calls get the same instance
+    static AmEventDispatcher dispatcher;
+    if (!_instance)
+        _instance = &dispatcher;
+    return _instance;
 }
 
 
@@ -273,12 +277,9 @@ bool AmEventDispatcher::apply(const string &local_tag, QueueEntryHandler callbac
 
 void AmEventDispatcher::dispose()
 {
-    if (_instance != NULL) {
-        // todo: add locking here
+    if (_instance) {
         _instance->dump();
-
-        delete _instance;
-        _instance = NULL;
+        _instance = nullptr;
     }
 }
 
