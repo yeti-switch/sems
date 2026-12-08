@@ -12,7 +12,7 @@ struct parser_state {
     int        saved_st; // saved parser state (within stage)
     sip_header hdr;      // temporary header struct
 
-    int content_len; // detected body content-length
+    unsigned int content_len; // detected body content-length
 
     parser_state()
         : orig_buf(NULL)

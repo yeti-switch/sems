@@ -175,8 +175,12 @@ int parse_headers_async(parser_state *pst, char *end)
 
         if (hdr->name.len && hdr->value.len) {
             int type = parse_header_type(hdr);
-            if (type == sip_header::H_CONTENT_LENGTH)
-                str2int(c2stlstr(hdr->value), pst->content_len);
+            if (type == sip_header::H_CONTENT_LENGTH) {
+                if (str2i(c2stlstr(hdr->value), pst->content_len)) {
+                    DBG("malformed Content-Length value: '%.*s'", hdr->value.len, hdr->value.s);
+                    return MALFORMED_SIP_MSG;
+                }
+            }
         }
 
         if (!hdr->name.len && !hdr->value.len) {
@@ -216,7 +220,7 @@ int skip_sip_msg_async(parser_state *pst, char *end)
                 return 0;
             }
             if (pst->content_len > end - c) {
-                DBG("incomplete body. content_len:%d, data_left:%d", pst->content_len, end - c);
+                DBG("incomplete body. content_len:%u, data_left:%zd", pst->content_len, end - c);
                 return UNEXPECTED_EOT;
             } else {
                 DBG3("end of body");
