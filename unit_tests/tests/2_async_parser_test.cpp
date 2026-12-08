@@ -150,3 +150,45 @@ TEST(AsyncSipParser, TwoMessages_FullBuf_PartialHeaders_PartialHeaders)
 
     ASSERT_EQ(st.c, end);
 }
+
+// SEMS #646 regression test (https://github.com/sems-server/sems/issues/646)
+// negative Content-Length must not produce a frame with a negative length
+TEST(AsyncSipParser, NegativeContentLength)
+{
+    char msg[] = "OPTIONS sip:test@127.0.0.1 SIP/2.0\r\n"
+                 "Via: SIP/2.0/TCP 127.0.0.1;branch=z9hG4bKneg\r\n"
+                 "From: <sip:e2e@127.0.0.1>;tag=a\r\n"
+                 "To: <sip:test@127.0.0.1>\r\n"
+                 "Call-ID: negcl@id\r\n"
+                 "CSeq: 1 OPTIONS\r\n"
+                 "Content-Length: -100000\r\n"
+                 "\r\n";
+
+    parser_state st;
+    st.reset(msg);
+
+    if (skip_sip_msg_async(&st, msg + sizeof(msg) - 1) == 0) {
+        ASSERT_GE(st.get_msg_len(), 0);
+    }
+}
+
+// SEMS #646 regression test (https://github.com/sems-server/sems/issues/646)
+// the last Content-Length value wins and the pipelined bytes are framed as a body
+TEST(AsyncSipParser, DuplicateContentLength)
+{
+    char msg[] = "OPTIONS sip:test@127.0.0.1 SIP/2.0\r\n"
+                 "Via: SIP/2.0/TCP 127.0.0.1;branch=z9hG4bKdup\r\n"
+                 "From: <sip:e2e@127.0.0.1>;tag=a\r\n"
+                 "To: <sip:test@127.0.0.1>\r\n"
+                 "Call-ID: dupcl@id\r\n"
+                 "CSeq: 1 OPTIONS\r\n"
+                 "Content-Length: 0\r\n"
+                 "Content-Length: 5\r\n"
+                 "\r\n"
+                 "12345";
+
+    parser_state st;
+    st.reset(msg);
+
+    ASSERT_EQ(skip_sip_msg_async(&st, msg + sizeof(msg) - 1), MALFORMED_SIP_MSG);
+}

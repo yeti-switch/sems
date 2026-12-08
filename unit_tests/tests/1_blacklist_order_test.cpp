@@ -33,8 +33,7 @@ TEST(TrBlacklist, LessIsStrictWeakOrdering)
     EXPECT_FALSE(less(b, b));
 
     // asymmetric: distinct keys must not compare "less" in both directions
-    EXPECT_FALSE(less(a, b) && less(b, a))
-        << "bl_addr::less returns memcmp() as a bool (SEMS #608)";
+    EXPECT_FALSE(less(a, b) && less(b, a)) << "bl_addr::less returns memcmp() as a bool (SEMS #608)";
 
     // exactly one direction holds for a pair of distinct keys
     EXPECT_NE(less(a, b), less(b, a));

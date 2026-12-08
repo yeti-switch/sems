@@ -2,6 +2,7 @@
 #include <sip/resolver.h>
 #include <sip/ip_util.h>
 #include <sip/socket_ssl.h>
+#include <sip/parse_dns.h>
 #include "dns_dump.h"
 
 TEST(Resolver, SipTargetResolve)
@@ -192,3 +193,19 @@ INSTANTIATE_TEST_SUITE_P(NS, ResolverF,
                                          std::make_tuple("test.invalid.", Dualstack, "42.42.42.42"),
                                          std::make_tuple("test.invalid.", IPv4_pref, "42.42.42.42"),
                                          std::make_tuple("test.invalid.", IPv6_pref, "::1")));
+
+// SEMS #625 regression test (https://github.com/sems-server/sems/issues/625)
+// the test requires UndefinedBehaviorSanitizer to be enabled (USE_UB_SANITIZER)
+TEST(DnsParse, UnalignedAccessors)
+{
+#ifndef USE_UB_SANITIZER
+    GTEST_SKIP() << "UndefinedBehaviorSanitizer is disabled";
+#endif
+
+    alignas(8) unsigned char buf[16];
+    for (size_t i = 0; i < sizeof(buf); ++i)
+        buf[i] = i;
+
+    ASSERT_EQ(dns_get_16(buf + 1), 0x0102);
+    ASSERT_EQ(dns_get_32(buf + 1), 0x01020304u);
+}

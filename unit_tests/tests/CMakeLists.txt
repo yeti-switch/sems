@@ -5,6 +5,14 @@ SET(sems_module_libs BOTAN_bundled)
 SET(MODULE_VERSION "${SEMS_VERSION}")
 ADD_DEFINITIONS(-DMOD_NAME="${sems_module_name}"  -DMODULE_VERSION="${MODULE_VERSION}")
 
+# tests which detect nothing without a sanitizer are skipped if it is disabled
+IF(USE_ADDRESS_SANITIZER)
+    ADD_DEFINITIONS(-DUSE_ADDRESS_SANITIZER)
+ENDIF(USE_ADDRESS_SANITIZER)
+IF(USE_UB_SANITIZER)
+    ADD_DEFINITIONS(-DUSE_UB_SANITIZER)
+ENDIF(USE_UB_SANITIZER)
+
 INCLUDE_DIRECTORIES(${CMAKE_SOURCE_DIR})
 ADD_DEFINITIONS("-fmacro-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=${sems_module_name}:")
 ADD_LIBRARY(sems_${sems_module_name} MODULE ${${sems_module_name}_SRCS})

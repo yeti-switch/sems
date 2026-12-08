@@ -5,8 +5,10 @@
 #include <sip/parse_nameaddr.h>
 #include <sip/parse_from_to.h>
 #include <sip/parse_via.h>
+#include <sip/parse_cseq.h>
 #include <AmUriParser.h>
 #include <AmSdp.h>
+#include <AmMimeBody.h>
 
 TEST(SipParser, Parsing)
 {
@@ -785,6 +787,30 @@ TEST(SipParser, MultipleValuesTest)
     ASSERT_EQ(parse_sip_msg(msg.get(), err), MALFORMED_SIP_MSG);
 }
 
+// SEMS #655 regression test (https://github.com/sems-server/sems/issues/655)
+// whitespace before '=' must not get into the parameter value
+TEST(SipParser, ParamEqualsWhitespaceTest)
+{
+    std::unique_ptr<sip_msg> msg(new sip_msg());
+    msg->type = SIP_REQUEST;
+
+    char        data[] = "INVITE sip:ivan@test.com SIP/2.0\r\n"
+                         "Via: SIP/2.0/UDP test.com:5060;branch=z9hG4bK1\r\n"
+                         "To: <sip:ivan@test.com>\r\n"
+                         "From: <sip:petr@test.com>;tag = 98asjd8\r\n"
+                         "Call-ID: abc@test.com\r\n"
+                         "CSeq: 1 INVITE\r\n"
+                         "Contact: <sip:petr@test.com>\r\n"
+                         "Content-Length: 0\r\n";
+    const char *err;
+    msg->copy_msg_buf(data, strlen(data));
+    ASSERT_EQ(parse_sip_msg(msg.get(), err), EXIT_SUCCESS);
+
+    sip_from_to *from = dynamic_cast<sip_from_to *>(msg->from->p);
+    ASSERT_TRUE(from);
+    ASSERT_EQ(string(from->tag.s, from->tag.len), "98asjd8");
+}
+
 TEST(HttpParser, Parsing)
 {
     std::unique_ptr<sip_msg> msg(new sip_msg());
@@ -816,6 +842,21 @@ TEST(HttpParser, Parsing)
     char data3[] = "GET / SIP/2.0\r\n\r\n";
     msg->copy_msg_buf(data3, strlen(data3));
     ASSERT_NE(parse_http_msg(msg.get(), err), EXIT_SUCCESS);
+}
+
+// SEMS #655 regression test (https://github.com/sems-server/sems/issues/655)
+// LWS after the method is allowed and the method has to be parsed anyway
+TEST(Parser, CSeqTrailingSpaceTest)
+{
+    sip_cseq ref;
+    char     data[] = "1 INVITE";
+    ASSERT_EQ(parse_cseq(&ref, data, strlen(data)), 0);
+
+    sip_cseq cseq;
+    cseq.method    = -1;
+    char data_sp[] = "1 INVITE ";
+    ASSERT_EQ(parse_cseq(&cseq, data_sp, strlen(data_sp)), 0);
+    ASSERT_EQ(cseq.method, ref.method);
 }
 
 TEST(Parser, Nameaddr)
@@ -1760,4 +1801,53 @@ TEST(SdpParser, MediaWithoutPayloadLastLine)
     ASSERT_EQ(sdp.media.size(), 1);
     ASSERT_EQ(sdp.media[0].transport, TP_RTPAVP);
     ASSERT_TRUE(sdp.media[0].payloads.empty());
+}
+
+// SEMS #650 regression test (https://github.com/sems-server/sems/issues/650)
+// the test requires AddressSanitizer to be enabled (USE_ADDRESS_SANITIZER)
+TEST(SdpParser, TruncatedBodyTest)
+{
+#ifndef USE_ADDRESS_SANITIZER
+    GTEST_SKIP() << "AddressSanitizer is disabled";
+#endif
+
+    const char sdp_str[] = "v=0\r\n"
+                           "o=- 1 1 IN IP4 1.2.3.4\r\n"
+                           "s=-\r\n"
+                           "c=IN IP4 1.2.3.4\r\n"
+                           "t=0 0\r\n"
+                           "m=audio 1234 RTP/AVP 0\r\n"
+                           "a=rtpmap:0 PCMU/8000";
+
+    for (size_t n = 1; n < sizeof(sdp_str); ++n) {
+        std::unique_ptr<char[]> buf(new char[n + 1]);
+        memcpy(buf.get(), sdp_str, n);
+        buf[n] = '\0';
+
+        AmSdp sdp;
+        sdp.parse(buf.get());
+    }
+}
+
+// SEMS #657 regression test (https://github.com/sems-server/sems/issues/657)
+// the test requires AddressSanitizer to be enabled (USE_ADDRESS_SANITIZER)
+TEST(MimeParser, TruncatedMultipartTest)
+{
+#ifndef USE_ADDRESS_SANITIZER
+    GTEST_SKIP() << "AddressSanitizer is disabled";
+#endif
+
+    const char body_str[] = "--abc\r\n"
+                            "Content-Type: application/sdp\r\n"
+                            "\r\n"
+                            "v=0\r\n"
+                            "--abc--\r\n";
+
+    for (size_t n = 0; n < sizeof(body_str); ++n) {
+        std::unique_ptr<unsigned char[]> buf(new unsigned char[n ? n : 1]);
+        memcpy(buf.get(), body_str, n);
+
+        AmMimeBody body;
+        body.parse("multipart/mixed;boundary=abc", buf.get(), n);
+    }
 }
