@@ -5,6 +5,7 @@
 #include <arpa/inet.h>
 
 #include <cstdint>
+#include <cstring>
 
 enum dns_section_type {
     dns_s_qd = 0, // question section
@@ -38,12 +39,16 @@ int dns_expand_name(u_char **ptr, u_char *begin, u_char *end, u_char *buf, unsig
 
 inline uint16_t dns_get_16(const u_char *p)
 {
-    return ntohs(*(uint16_t *)p);
+    uint16_t v;
+    memcpy(&v, p, sizeof(v));
+    return ntohs(v);
 }
 
 inline uint32_t dns_get_32(const u_char *p)
 {
-    return ntohl(*(uint32_t *)p);
+    uint32_t v;
+    memcpy(&v, p, sizeof(v));
+    return ntohl(v);
 }
 
 #endif
