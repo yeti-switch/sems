@@ -4,6 +4,7 @@
 
 #include "AmUtils.h"
 
+#include <limits.h>
 #include <string.h>
 
 #include <string>
@@ -176,10 +177,16 @@ int parse_headers_async(parser_state *pst, char *end)
         if (hdr->name.len && hdr->value.len) {
             int type = parse_header_type(hdr);
             if (type == sip_header::H_CONTENT_LENGTH) {
-                if (str2i(c2stlstr(hdr->value), pst->content_len)) {
+                if (pst->content_len >= 0) {
+                    DBG("duplicated Content-Length header");
+                    return MALFORMED_SIP_MSG;
+                }
+                unsigned int len;
+                if (str2i(c2stlstr(hdr->value), len) || len > INT_MAX) {
                     DBG("malformed Content-Length value: '%.*s'", hdr->value.len, hdr->value.s);
                     return MALFORMED_SIP_MSG;
                 }
+                pst->content_len = static_cast<int>(len);
             }
         }
 
@@ -215,12 +222,12 @@ int skip_sip_msg_async(parser_state *pst, char *end)
         case ST_HDRS: err = parse_headers_async(pst, end); break;
 
         case ST_BODY:
-            if (!pst->content_len) {
+            if (pst->content_len <= 0) {
                 DBG3("empty body");
                 return 0;
             }
             if (pst->content_len > end - c) {
-                DBG("incomplete body. content_len:%u, data_left:%zd", pst->content_len, end - c);
+                DBG("incomplete body. content_len:%d, data_left:%zd", pst->content_len, end - c);
                 return UNEXPECTED_EOT;
             } else {
                 DBG3("end of body");

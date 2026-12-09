@@ -12,7 +12,7 @@ struct parser_state {
     int        saved_st; // saved parser state (within stage)
     sip_header hdr;      // temporary header struct
 
-    unsigned int content_len; // detected body content-length
+    int content_len; // detected body content-length, -1: no Content-Length header yet
 
     parser_state()
         : orig_buf(NULL)
@@ -21,7 +21,7 @@ struct parser_state {
         , stage(0)
         , st(0)
         , saved_st(0)
-        , content_len(0)
+        , content_len(-1)
     {
     }
 
@@ -29,7 +29,8 @@ struct parser_state {
     {
         c = orig_buf = buf;
         reset_hdr_parser();
-        stage = content_len = 0;
+        stage       = 0;
+        content_len = -1;
     }
 
     void reset_hdr_parser()
@@ -39,7 +40,7 @@ struct parser_state {
         beg           = c;
     }
 
-    int get_msg_len() { return c - orig_buf + content_len; }
+    int get_msg_len() { return c - orig_buf + (content_len > 0 ? content_len : 0); }
 };
 
 int skip_sip_msg_async(parser_state *pst, char *end);
