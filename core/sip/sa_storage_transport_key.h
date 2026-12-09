@@ -50,7 +50,7 @@ template <int mask> struct sa_storage_transport_key : public sa_storage_transpor
         {
             if (l.ss_family != r.ss_family)
                 return l.ss_family < r.ss_family;
-            return memcmp(&l, &r, l.size());
+            return memcmp(&l, &r, l.size()) < 0;
         }
     };
 };
