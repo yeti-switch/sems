@@ -583,6 +583,12 @@ void AmMediaEndpoint::checkIceCompleted()
     session->postIceCompleted(std::move(indexes), !isIceControlled(), default_changed);
 }
 
+// RTCP is the separate ICE component unless it is multiplexed with RTP or the media is T.38 (the single component)
+bool AmMediaEndpoint::useRtcpIceComponent(const SdpMedia &local_media) const
+{
+    return !multiplexing && !local_media.is_dtls_udptl() && !local_media.is_udptl();
+}
+
 void AmMediaEndpoint::initIce(bool use_rtcp)
 {
     if (!ice_context[RTP_TRANSPORT])
@@ -614,7 +620,10 @@ void AmMediaEndpoint::applyIceParams(SdpMedia &sdp_media, bool offer, bool ice_r
         sdp_media.ice_ufrag = ice_ufrag;
 
         bool completed = !ice_restart && isIceCompleted();
+        bool use_rtcp  = useRtcpIceComponent(sdp_media);
         iterateTransports([&](auto tr) {
+            if (tr->getTransportType() == RTCP_TRANSPORT && !use_rtcp)
+                return;
             IceContext      *ctx = ice_context[tr->getTransportType()].get();
             sockaddr_storage remote;
             // ICE completed (RFC 5245 9.1.2.2): only the candidates of the selected pairs
@@ -909,7 +918,7 @@ int AmMediaEndpoint::init(const AmSdp &local, const AmSdp &remote, int media_ind
 
         if (remote_media.is_use_ice() && is_ice_stream) {
             bool udptl    = local_media.is_dtls_udptl() || local_media.is_udptl();
-            bool use_rtcp = !multiplexing && !udptl; // T.38 has the single component
+            bool use_rtcp = useRtcpIceComponent(local_media);
             initIce(use_rtcp);
             bool need_restart = !(ice_remote_ufrag == remote_media.ice_ufrag && ice_remote_pwd == remote_media.ice_pwd);
             if (need_restart) {
@@ -929,6 +938,8 @@ int AmMediaEndpoint::init(const AmSdp &local, const AmSdp &remote, int media_ind
             }
 
             iterateTransports([&](auto tr) {
+                if (tr->getTransportType() == RTCP_TRANSPORT && !use_rtcp)
+                    return;
                 CLASS_DBG("init ice endpoint:%p, state:%s", to_void(this), tr->state2str());
                 auto conn_factory    = tr->getConnFactory();
                 args.candidates      = &remote_media.ice_candidate;

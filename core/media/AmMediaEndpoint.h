@@ -85,6 +85,7 @@ class AmMediaEndpoint
     virtual void initIP4Transport();
     virtual void initIP6Transport();
     void         setCurrentTransport(AmMediaTransport *transport);
+    bool         useRtcpIceComponent(const SdpMedia &local_media) const;
     void         initIce(bool use_rtcp);
     bool         isIceCompleted();
     void         fillRtcpConn(SdpMedia &m);
