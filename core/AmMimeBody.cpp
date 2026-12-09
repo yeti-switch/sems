@@ -345,7 +345,7 @@ int AmMimeBody::findNextBoundary(unsigned char **beg, unsigned char **end)
 
     // Allow the buffer to start directly
     // with the boundary delimiter
-    if (*c == HYPHEN)
+    if (c < *end && *c == HYPHEN)
         st = B_LF;
 
 #define case_BOUNDARY(_st_, _ch_, _st1_)                                                                               \
