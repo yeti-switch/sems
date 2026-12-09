@@ -55,7 +55,6 @@ static void  parse_sdp_origin(AmSdp *sdp_masg, char *s);
 inline char *get_next_line(char *s);
 inline char *skip_till_next_line(char *s, size_t &line_len);
 static char *is_eql_next(char *s);
-static char *parse_until(char *s, char end);
 static char *parse_until(char *s, char *end, char c);
 static bool  contains(char *s, char *next_line, char c);
 static bool  is_wsp(char s);
@@ -1160,7 +1159,7 @@ static char *parse_sdp_connection(AmSdp *sdp_msg, char *s, char t)
         case IP4:
         {
             if (contains(connection_line, next_line, '/')) {
-                next      = parse_until(s, '/');
+                next      = parse_until(s, next_line, '/');
                 c.address = string(connection_line, static_cast<size_t>(next - connection_line) - 2);
             } else {
                 c.address = string(connection_line, line_len - 7);
@@ -1171,7 +1170,7 @@ static char *parse_sdp_connection(AmSdp *sdp_msg, char *s, char t)
         case IP6:
         {
             if (contains(connection_line, next_line, '/')) {
-                next      = parse_until(s, '/');
+                next      = parse_until(s, next_line, '/');
                 c.address = string(connection_line, static_cast<size_t>(next - connection_line) - 2);
             } else {
                 c.address = string(connection_line, line_len - 7);
@@ -1217,7 +1216,7 @@ static void parse_sdp_media(AmSdp *sdp_msg, char *s)
         switch (state) {
         case MEDIA:
         {
-            next = parse_until(media_line, ' ');
+            next = parse_until(media_line, line_end, ' ');
             string media;
             if (next > media_line)
                 media = string(media_line, static_cast<size_t>(next - media_line) - 1);
@@ -1231,25 +1230,25 @@ static void parse_sdp_media(AmSdp *sdp_msg, char *s)
         }
         case PORT:
         {
-            next = parse_until(media_line, ' ');
+            next = parse_until(media_line, line_end, ' ');
             // check for multiple ports
             if (contains(media_line, next, '/')) {
                 // port number
-                next = parse_until(media_line, '/');
+                next = parse_until(media_line, line_end, '/');
                 string port;
                 if (next > media_line)
                     port = string(media_line, static_cast<size_t>(next - media_line) - 1);
                 str2i(port, m.port);
                 // number of ports
                 media_line = next;
-                next       = parse_until(media_line, ' ');
+                next       = parse_until(media_line, line_end, ' ');
                 string nports;
                 if (next > media_line)
                     nports = string(media_line, static_cast<size_t>(next - media_line) - 1);
                 str2i(nports, m.nports);
             } else {
                 // port number
-                next = parse_until(media_line, ' ');
+                next = parse_until(media_line, line_end, ' ');
                 string port;
                 if (next > media_line)
                     port = string(media_line, static_cast<size_t>(next - media_line) - 1);
@@ -1264,7 +1263,7 @@ static void parse_sdp_media(AmSdp *sdp_msg, char *s)
             bool   has_fmt = contains(media_line, line_end, ' ');
             string proto;
             if (has_fmt) {
-                next = parse_until(media_line, ' ');
+                next = parse_until(media_line, line_end, ' ');
                 if (next > media_line)
                     proto = string(media_line, static_cast<size_t>(next - media_line) - 1);
             } else if (line_end > media_line) {
@@ -1290,7 +1289,7 @@ static void parse_sdp_media(AmSdp *sdp_msg, char *s)
                 m.transport == TP_RTPSAVPF || m.transport == TP_UDPTLSRTPSAVP || m.transport == TP_UDPTLSRTPSAVPF)
             {
                 if (contains(media_line, line_end, ' ')) {
-                    next = parse_until(media_line, ' ');
+                    next = parse_until(media_line, line_end, ' ');
                     string value;
                     if (next > media_line)
                         value = string(media_line, static_cast<size_t>(next - media_line) - 1);
@@ -1487,7 +1486,7 @@ static char *parse_sdp_attr(AmSdp *sdp_msg, char *s)
         attr_check(attr);
         parsing = 0;
     } else {
-        next      = parse_until(attr_line, ':');
+        next      = parse_until(attr_line, line_end, ':');
         attr      = string(attr_line, static_cast<size_t>(next - attr_line) - 1);
         attr_line = next;
     }
@@ -1497,7 +1496,7 @@ static char *parse_sdp_attr(AmSdp *sdp_msg, char *s)
             switch (rtpmap_st) {
             case TYPE:
             {
-                next = parse_until(attr_line, ' ');
+                next = parse_until(attr_line, line_end, ' ');
                 string type(attr_line, static_cast<size_t>(next - attr_line) - 1);
                 str2i(type, payload_type);
                 attr_line = next;
@@ -1507,7 +1506,7 @@ static char *parse_sdp_attr(AmSdp *sdp_msg, char *s)
             case ENC_NAME:
             {
                 if (contains(s, line_end, '/')) {
-                    next = parse_until(attr_line, '/');
+                    next = parse_until(attr_line, line_end, '/');
                     string enc_name(attr_line, static_cast<size_t>(next - attr_line) - 1);
                     encoding_name = enc_name;
                     attr_line     = next;
@@ -1522,7 +1521,7 @@ static char *parse_sdp_attr(AmSdp *sdp_msg, char *s)
             {
                 // check for posible encoding parameters after clock rate
                 if (contains(attr_line, line_end, '/')) {
-                    next = parse_until(attr_line, '/');
+                    next = parse_until(attr_line, line_end, '/');
                     string clk_rate(attr_line, static_cast<size_t>(next - attr_line) - 1);
                     str2i(clk_rate, clock_rate);
                     attr_line = next;
@@ -1542,7 +1541,7 @@ static char *parse_sdp_attr(AmSdp *sdp_msg, char *s)
             }
             case ENC_PARAM:
             {
-                next = parse_until(attr_line, ' ');
+                next = parse_until(attr_line, line_end, ' ');
                 if (next < line_end) {
                     string value(attr_line, static_cast<size_t>(next - attr_line) - 1);
                     str2i(value, encoding_param);
@@ -2084,12 +2083,12 @@ static void parse_sdp_origin(AmSdp *sdp_msg, char *s)
         switch (origin_st) {
         case USER:
         {
-            next = parse_until(origin_line, ' ');
-            if (next > line_end) {
+            if (!contains(origin_line, line_end, ' ')) {
                 DBG("parse_sdp_origin: ST_USER: Incorrect number of value in o=");
                 origin_st = UNICAST_ADDR;
                 break;
             }
+            next = parse_until(origin_line, line_end, ' ');
             string user(origin_line, static_cast<size_t>(next - origin_line) - 1);
             origin.user = user;
             origin_line = next;
@@ -2098,12 +2097,12 @@ static void parse_sdp_origin(AmSdp *sdp_msg, char *s)
         }
         case ID:
         {
-            next = parse_until(origin_line, ' ');
-            if (next > line_end) {
+            if (!contains(origin_line, line_end, ' ')) {
                 DBG("parse_sdp_origin: ST_ID: Incorrect number of value in o=");
                 origin_st = UNICAST_ADDR;
                 break;
             }
+            next = parse_until(origin_line, line_end, ' ');
             string id(origin_line, static_cast<size_t>(next - origin_line) - 1);
             origin.sessId = strtoul(id.c_str(), 0, 10);
             origin_line   = next;
@@ -2112,12 +2111,12 @@ static void parse_sdp_origin(AmSdp *sdp_msg, char *s)
         }
         case VERSION_ST:
         {
-            next = parse_until(origin_line, ' ');
-            if (next > line_end) {
+            if (!contains(origin_line, line_end, ' ')) {
                 DBG("parse_sdp_origin: ST_VERSION: Incorrect number of value in o=");
                 origin_st = UNICAST_ADDR;
                 break;
             }
+            next = parse_until(origin_line, line_end, ' ');
             string version(origin_line, static_cast<size_t>(next - origin_line) - 1);
             origin.sessV = strtoul(version.c_str(), 0, 10);
             origin_line  = next;
@@ -2126,12 +2125,12 @@ static void parse_sdp_origin(AmSdp *sdp_msg, char *s)
         }
         case NETTYPE:
         {
-            next = parse_until(origin_line, ' ');
-            if (next > line_end) {
+            if (!contains(origin_line, line_end, ' ')) {
                 DBG("parse_sdp_origin: ST_NETTYPE: Incorrect number of value in o=");
                 origin_st = UNICAST_ADDR;
                 break;
             }
+            next = parse_until(origin_line, line_end, ' ');
             string net_type(origin_line, static_cast<size_t>(next - origin_line) - 1);
             origin.conn.network = NT_IN; // fixme
             origin_line         = next;
@@ -2140,13 +2139,13 @@ static void parse_sdp_origin(AmSdp *sdp_msg, char *s)
         }
         case COMMON_ADDR:
         {
-            next = parse_until(origin_line, ' ');
-            if (next > line_end) {
+            if (!contains(origin_line, line_end, ' ')) {
                 DBG("parse_sdp_origin: ST_ADDR: Incorrect number of value in o=");
                 origin_st = UNICAST_ADDR;
                 break;
             }
 
+            next = parse_until(origin_line, line_end, ' ');
             string addr_type(origin_line, static_cast<size_t>(next - origin_line) - 1);
             if (addr_type == "IP4") {
                 origin.conn.addrType = AT_V4;
@@ -2163,19 +2162,15 @@ static void parse_sdp_origin(AmSdp *sdp_msg, char *s)
         }
         case UNICAST_ADDR:
         {
-            next = parse_until(origin_line, ' ');
-            if (next != origin_line) {
-                // check if line contains more values than allowed
-                if (next > line_end) {
-                    size_t addr_len = 0;
-                    skip_till_next_line(origin_line, addr_len);
-                    origin.conn.address = string(origin_line, addr_len);
-                } else {
-                    DBG("parse_sdp_origin: 'o=' contains more values than allowed; these values will be ignored");
-                    origin.conn.address = string(origin_line, static_cast<size_t>(next - origin_line) - 1);
-                }
+            // check if line contains more values than allowed
+            if (!contains(origin_line, line_end, ' ')) {
+                size_t addr_len = 0;
+                skip_till_next_line(origin_line, addr_len);
+                origin.conn.address = string(origin_line, addr_len);
             } else {
-                origin.conn.address = "";
+                DBG("parse_sdp_origin: 'o=' contains more values than allowed; these values will be ignored");
+                next                = parse_until(origin_line, line_end, ' ');
+                origin.conn.address = string(origin_line, static_cast<size_t>(next - origin_line) - 1);
             }
             parsing = 0;
             break;
@@ -2196,7 +2191,7 @@ static void parse_sdp_origin(AmSdp *sdp_msg, char *s)
 static bool contains(char *s, char *next_line, char c)
 {
     char *line = s;
-    while ((line != next_line - 1) && (*line)) {
+    while ((line < next_line - 1) && (*line)) {
         if (*line == c)
             return true;
         line++;
@@ -2207,16 +2202,6 @@ static bool contains(char *s, char *next_line, char c)
 static bool is_wsp(char s)
 {
     return s == ' ' || s == '\r' || s == '\n' || s == '\t';
-}
-
-static char *parse_until(char *s, char end)
-{
-    char *line = s;
-    while (*line && *line != end) {
-        line++;
-    }
-    line++;
-    return line;
 }
 
 static char *parse_until(char *s, char *end, char c)
@@ -2235,6 +2220,8 @@ static char *is_eql_next(char *s)
     char *current_line = s;
     if (*(++current_line) != '=') {
         DBG("parse_sdp_line: expected '=' but found <%c> ", *current_line);
+        if (*current_line == '\0')
+            return current_line;
     }
     current_line += 1;
     return current_line;
