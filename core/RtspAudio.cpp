@@ -16,16 +16,12 @@ static const int RTP_TIMEOUT_SEC = 1;
 RtspAudio::RtspAudio(AmSession *_s, const string &uri, int samplerate_hint)
     : AmRtpAudio(_s, RtspClient::instance()->getRtpInterface(), 0)
     , agent(RtspClient::instance())
-    ,
-    //    md(0),
-    ssrc(0)
+    , ssrc(0)
     , streamid(-1)
     , samplerate(samplerate_hint)
     , start_progress_time(0)
     , state(Ready)
 {
-    id = agent->addStream(*this);
-
     AmRtpStream::setRtpTimeout(RTP_TIMEOUT_SEC);
     sockaddr_storage ss;
     am_inet_pton(agent->localMediaIP().c_str(), &ss);
@@ -41,9 +37,7 @@ RtspAudio::~RtspAudio()
 {
     DBG("####### RtspAudio::~RtspAudio()");
 
-    teardown();
-
-    agent->removeStream(id);
+    detach();
 }
 
 
@@ -53,11 +47,19 @@ void RtspAudio::close()
 }
 
 
+void RtspAudio::detach()
+{
+    teardown();
+
+    agent->removeStream(id);
+}
+
+
 void RtspAudio::open(const string &_uri, int samplerate_hint)
 {
     DBG("####### %s: '%s'", __func__, _uri.c_str());
 
-    teardown();
+    detach();
 
     uri = _uri;
     struct timeval tm;
@@ -65,7 +67,14 @@ void RtspAudio::open(const string &_uri, int samplerate_hint)
     start_progress_time = tm.tv_sec * 1000 + tm.tv_usec / 1000;
     samplerate          = samplerate_hint;
 
-    describe();
+    id = agent->addStream(*this);
+
+    try {
+        describe();
+    } catch (...) {
+        detach();
+        throw;
+    }
 }
 
 /**

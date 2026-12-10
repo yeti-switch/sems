@@ -29,10 +29,9 @@ class RtspMediaEndpoint : public AmMediaEndpoint {
 class RtspAudio : public AmRtpAudio {
     typedef enum { Ready = 0, Progress, Playing } State;
 
-    uint64_t    id; /** unique RtspAudio ID */
+    uint64_t    id = 0; /** unique per open() ID */
     RtspClient *agent;
 
-    // int                 md;             /** media server descriptor */
     uint32_t ssrc;
     int      streamid;       /** streamid from media server RTP-Info header */
     int      last_sent_cseq; /** cseq of the last sent request */
@@ -42,7 +41,6 @@ class RtspAudio : public AmRtpAudio {
     State  state;
     string uri;
     AmSdp  offer, answer;
-    // RtspMsg             req;
 
   private:
     bool initSdpAnswer();
@@ -72,6 +70,7 @@ class RtspAudio : public AmRtpAudio {
     bool     isPlaying() { return state == Playing; }
 
     void close() override;
+    void detach() override;
     void open(const string &uri, int samplerate_hint = 0);
     void checkState(uint64_t timeout);
     void onRtspMessage(const RtspMsg &msg);

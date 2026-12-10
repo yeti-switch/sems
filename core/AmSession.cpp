@@ -122,6 +122,9 @@ AmSession::~AmSession()
 {
     DBG3("~AmSession[%p]", this);
 
+    for (auto &s : _aux_streams)
+        s->detach();
+
     _endpoints.clear();
 
     for (vector<AmSessionEventHandler *>::iterator evh = ev_handlers.begin(); evh != ev_handlers.end(); evh++) {

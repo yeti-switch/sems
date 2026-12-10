@@ -135,6 +135,10 @@ class AmRtpAudio : public AmRtpStream, public AmAudio, public AmPLCBuffer {
     AmRtpAudio(AmSession *_s, int _if, int media_index);
     ~AmRtpAudio();
 
+    // for session aux streams only currently.
+    // detach from any other thread that may call into the stream
+    virtual void detach() {}
+
     unsigned int getFrameSize();
     unsigned int getFrameTime();
 
