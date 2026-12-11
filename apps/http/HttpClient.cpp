@@ -1566,24 +1566,28 @@ uint64_t HttpClient::get_active_tasks_count()
 
 static std::optional<string> get_url_resource(const string &url)
 {
+    string path_with_query;
     CURLU *h = curl_url();
+    char  *p;
+
     if (CURLUE_OK != curl_url_set(h, CURLUPART_URL, url.data(), 0)) {
         curl_url_cleanup(h);
         return std::nullopt;
     }
 
-    char *path;
-    if (CURLUE_OK != curl_url_get(h, CURLUPART_PATH, &path, 0)) {
-        curl_url_cleanup(h);
-        return std::nullopt;
+    if (CURLUE_OK == curl_url_get(h, CURLUPART_PATH, &p, 0)) {
+        path_with_query.assign(p);
+        curl_free(p);
     }
 
-    string ret(path);
+    if (CURLUE_OK == curl_url_get(h, CURLUPART_QUERY, &p, 0)) {
+        path_with_query.append("?").append(p);
+        curl_free(p);
+    }
 
-    curl_free(path);
     curl_url_cleanup(h);
 
-    return ret;
+    return path_with_query;
 }
 
 static string get_rfc5322_date_str()
