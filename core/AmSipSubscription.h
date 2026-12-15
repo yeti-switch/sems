@@ -159,6 +159,7 @@ class AmSipSubscription {
     AmBasicSipDialog *dlg;
     AmEventQueue     *ev_q;
     Subscriptions     subs;
+    int               refer_sub_expires;
     CSeqMap           uas_cseq_map;
     CSeqMap           uac_cseq_map;
 
@@ -179,6 +180,11 @@ class AmSipSubscription {
   public:
     AmSipSubscription(AmBasicSipDialog *dlg, AmEventQueue *ev_q);
     virtual ~AmSipSubscription();
+
+    /**
+     * Lifetime in seconds of the subscriptions created by incoming REFER
+     */
+    void setReferSubExpires(int expires) { refer_sub_expires = expires; }
 
     /**
      * Is there at least one active subscription?

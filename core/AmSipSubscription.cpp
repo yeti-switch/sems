@@ -180,7 +180,7 @@ SingleSubscription *AmSipSubscription::makeSubscription(const AmSipRequest &req,
         // TODO: fetch Refer-Sub-HF (RFC 4488)
         event   = "refer";
         id      = int2str(req.cseq);
-        expires = REFER_SUB_EXPIRES;
+        expires = refer_sub_expires;
     } else {
         DBG("subscription are only created by SUBSCRIBE or REFER requests");
         // subscription are only created by SUBSCRIBE or REFER requests
@@ -409,6 +409,7 @@ string SingleSubscription::to_str()
 AmSipSubscription::AmSipSubscription(AmBasicSipDialog *dlg, AmEventQueue *ev_q)
     : dlg(dlg)
     , ev_q(ev_q)
+    , refer_sub_expires(REFER_SUB_EXPIRES)
 {
     assert(dlg);
 }
