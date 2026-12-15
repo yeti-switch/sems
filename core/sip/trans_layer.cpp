@@ -952,10 +952,14 @@ int _trans_layer::set_next_hop(sip_msg *msg, cstring *next_hop, unsigned short *
             *next_scheme = sips_scheme_name;
         else
             *next_scheme = sip_scheme_name;
-        if (!next_trsp->len && parsed_r_uri.scheme == sip_uri::SIPS)
-            *next_trsp = "tls";
     }
 
+    if (next_scheme->s == sips_scheme_name) {
+        if (!lower_cmp_n(*next_trsp, "ws"))
+            *next_trsp = "wss";
+        else if (lower_cmp_n(*next_trsp, "wss"))
+            *next_trsp = "tls";
+    }
 
     if (!next_trsp->len) {
         DBG("no transport specified, setting default");
