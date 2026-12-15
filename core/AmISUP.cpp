@@ -2,12 +2,14 @@
 
 #include <sstream>
 #include <iomanip>
+#include <algorithm>
+#include <cstring>
 
 #include "log.h"
 
 #define DUMP_ON_PARSING 1
 
-static void dump_buffer(const char *prefix, char *buf, size_t len)
+static void dump_buffer(const char *prefix, const char *buf, size_t len)
 {
     std::stringstream s;
     size_t            i = 0, j;
@@ -38,19 +40,6 @@ static const char *proto_type_get_str(AmISUP::isup_proto_type proto)
 }
 
 enum isup_parm_type { PARM_TYPE_FIXED = 1, PARM_TYPE_VARIABLE, PARM_TYPE_OPTIONAL };
-
-/* ISUP Parameter Pseudo-type */
-struct isup_parm_opt {
-    unsigned char type;
-    unsigned char len;
-    unsigned char data[0];
-};
-
-struct isup_h {
-    // unsigned char cic[2];
-    unsigned char type;
-    unsigned char data[0]; /* This is the contents of the message */
-};
 
 /* ISUP messages */
 #define ISUP_UNDEF 0x00
@@ -314,20 +303,34 @@ static char digit2char(unsigned char digit)
     }
 }
 
+/**
+ * Decode the address signals of a number parameter into dest.
+ * dest must hold ISUP_MAX_NUM chars; longer numbers are truncated.
+ * oddeven: 0 even or 1 odd number of BCD digits, >= 2 for IA5 characters
+ * @return the number of chars written, without the terminating NUL
+ */
+static int isup_decode_number(char *dest, const unsigned char *src, int srclen, int oddeven)
+{
+    int n = 0;
+
+    if (srclen > 0)
+        n = (oddeven < 2) ? (srclen * 2) - oddeven : srclen;
+    n = std::clamp(n, 0, ISUP_MAX_NUM - 1);
+
+    for (int i = 0; i < n; i++) {
+        if (oddeven < 2)
+            dest[i] = digit2char(src[i / 2] >> ((i % 2) ? 4 : 0)); /* BCD */
+        else
+            dest[i] = src[i]; /* IA5 */
+    }
+    dest[n] = '\0';
+
+    return n;
+}
+
 static void isup_get_number(char *dest, unsigned char *src, int srclen, int oddeven)
 {
-    int i;
-
-    if (oddeven < 2) {
-        /* BCD odd or even */
-        for (i = 0; i < ((srclen * 2) - oddeven); i++)
-            dest[i] = digit2char(src[i / 2] >> ((i % 2) ? 4 : 0));
-    } else {
-        /* oddeven = 2 for IA5 characters */
-        for (i = 0; i < srclen; i++)
-            dest[i] = src[i];
-    }
-    dest[i] = '\0';
+    isup_decode_number(dest, src, srclen, oddeven);
 }
 
 /**
@@ -336,20 +339,11 @@ static void isup_get_number(char *dest, unsigned char *src, int srclen, int odde
  */
 static bool isup_get_number(string &out, unsigned char *src, int srclen, int oddeven)
 {
-    int  i;
     char dest[ISUP_MAX_NUM];
+    int  n = isup_decode_number(dest, src, srclen, oddeven);
 
-    if (oddeven < 2) {
-        /* BCD odd or even */
-        for (i = 0; i < ((srclen * 2) - oddeven); i++)
-            dest[i] = digit2char(src[i / 2] >> ((i % 2) ? 4 : 0));
-    } else {
-        /* oddeven = 2 for IA5 characters */
-        for (i = 0; i < srclen; i++)
-            dest[i] = src[i];
-    }
-    out = string(dest, i);
-    return dest[i - 1] == '#';
+    out = string(dest, n);
+    return n > 0 && dest[n - 1] == '#';
 }
 
 static void isup_put_generic(unsigned char *dest, string &src, int *len)
@@ -581,8 +575,8 @@ static FUNC_DUMP(transmission_medium_reqs_dump)
 
 static FUNC_DUMP(called_party_num_dump)
 {
-    int  oddeven    = (parm[0] >> 7) & 0x1;
-    char numbuf[64] = "";
+    int  oddeven              = (parm[0] >> 7) & 0x1;
+    char numbuf[ISUP_MAX_NUM] = "";
 
     DBG("\tNature of address: %x", parm[0] & 0x7f);
     DBG("\tNI: %x", (parm[1] >> 7) & 0x1);
@@ -771,6 +765,9 @@ static FUNC_RECV(range_and_status_receive)
     if ((messagetype == ISUP_CQR) || (messagetype == ISUP_CQM) || (messagetype == ISUP_GRS))
         return len;
 
+    /* read only the status octets present, store no more than the status array holds */
+    numcics = std::min({ numcics, len > 1 ? (len - 1) * 8 : 0, static_cast<int>(sizeof(msg->status)) });
+
     for (i = 0; i < numcics; i++) {
         if (parm[1 + (i / 8)] & (1 << (i % 8)))
             msg->status[i] = 1;
@@ -810,8 +807,8 @@ static FUNC_SEND(range_and_status_transmit)
 
 static FUNC_DUMP(calling_party_num_dump)
 {
-    int  oddeven    = (parm[0] >> 7) & 0x1;
-    char numbuf[64] = "";
+    int  oddeven              = (parm[0] >> 7) & 0x1;
+    char numbuf[ISUP_MAX_NUM] = "";
 
     DBG("\tNature of address: %x", parm[0] & 0x7f);
     DBG("\tNI: %x", (parm[1] >> 7) & 0x1);
@@ -1008,7 +1005,7 @@ static FUNC_SEND(carrier_identification_transmit)
 }
 static FUNC_DUMP(jip_dump)
 {
-    char numbuf[64] = "";
+    char numbuf[ISUP_MAX_NUM] = "";
 
     isup_get_number(numbuf, &parm[0], len, 0);
     DBG("\tJIP: %s", numbuf);
@@ -1062,8 +1059,8 @@ static FUNC_RECV(charge_number_receive)
 
 static FUNC_DUMP(charge_number_dump)
 {
-    int  oddeven    = (parm[0] >> 7) & 0x1;
-    char numbuf[64] = "";
+    int  oddeven              = (parm[0] >> 7) & 0x1;
+    char numbuf[ISUP_MAX_NUM] = "";
 
     DBG("\tNature of address: %x", parm[0] & 0x7f);
     DBG("\tNumbering plan: %x", (parm[1] >> 4) & 0x7);
@@ -1240,7 +1237,7 @@ static FUNC_RECV(generic_name_receive)
     msg->generic_name_typeofname   = (parm[0] >> 5) & 0x7;
     msg->generic_name_avail        = (parm[0] >> 4) & 0x1;
     msg->generic_name_presentation = parm[0] & 0x3;
-    msg->generic_name              = string((char *)&parm[1], len - 1);
+    msg->generic_name              = len > 1 ? string((char *)&parm[1], len - 1) : string();
     return len;
 }
 
@@ -1250,8 +1247,10 @@ static FUNC_DUMP(generic_name_dump)
     unsigned int avail        = (parm[0] >> 4) & 0x1;
     unsigned int presentation = parm[0] & 0x3;
     char         name[ISUP_MAX_NAME + 1];
+    int          namelen = std::clamp(len - 1, 0, ISUP_MAX_NAME);
 
-    memcpy(name, &parm[1], len - 1);
+    memcpy(name, &parm[1], namelen);
+    name[namelen] = '\0';
 
     DBG("\tType of Name: %s (%d)", (typeofname == 1) ? "Calling Name" : "Unknown", typeofname);
     DBG("\tAvail: %s (%d)", (avail == 1) ? "Name not available" : "Name available, or availability unknown", avail);
@@ -1278,8 +1277,8 @@ static FUNC_SEND(generic_name_transmit)
 
 static FUNC_DUMP(generic_address_dump)
 {
-    int  oddeven    = (parm[1] >> 7) & 0x1;
-    char numbuf[64] = "";
+    int  oddeven              = (parm[1] >> 7) & 0x1;
+    char numbuf[ISUP_MAX_NUM] = "";
 
     DBG("\tType of address: %x", parm[0]);
     DBG("\tNature of address: %x", parm[1] & 0x7f);
@@ -1329,8 +1328,8 @@ static FUNC_SEND(generic_address_transmit)
 
 static FUNC_DUMP(generic_digits_dump)
 {
-    int  oddeven    = (parm[0] >> 5) & 0x7;
-    char numbuf[64] = "";
+    int  oddeven              = (parm[0] >> 5) & 0x7;
+    char numbuf[ISUP_MAX_NUM] = "";
 
     DBG("\tType of digits: %x", parm[0] & 0x1f);
     DBG("\tEncoding Scheme: %x", (parm[0] >> 5) & 0x7);
@@ -1377,8 +1376,8 @@ static FUNC_SEND(generic_digits_transmit)
 
 static FUNC_DUMP(original_called_num_dump)
 {
-    int  oddeven    = (parm[0] >> 7) & 0x1;
-    char numbuf[64] = "";
+    int  oddeven              = (parm[0] >> 7) & 0x1;
+    char numbuf[ISUP_MAX_NUM] = "";
 
     DBG("\tNature of address: %x", parm[0] & 0x7f);
     DBG("\tNumbering plan: %x", (parm[1] >> 4) & 0x7);
@@ -1659,8 +1658,8 @@ static FUNC_SEND(facility_ind_transmit)
 
 static FUNC_DUMP(redirecting_number_dump)
 {
-    int  oddeven    = (parm[0] >> 7) & 0x1;
-    char numbuf[64] = "";
+    int  oddeven              = (parm[0] >> 7) & 0x1;
+    char numbuf[ISUP_MAX_NUM] = "";
 
     DBG("\tNature of address: %x", parm[0] & 0x7f);
     DBG("\tNI: %x", (parm[1] >> 7) & 0x1);
@@ -1799,28 +1798,9 @@ static const char *param2str(int parm)
 }
 
 
-AmISUP::AmISUP()
-    : _buf(NULL)
-    , _len(0)
-    , proto_type(SS7_UNKNOWN)
-    , message_type(ISUP_UNDEF)
-{
-}
-
-AmISUP::AmISUP(const AmISUP &p_isup_msg)
-{
-    delete[] _buf;
-}
-
 void AmISUP::clear()
 {
-    _len = 0;
-    delete[] _buf;
-
-    version.clear();
-    base_version.clear();
-    proto_type   = SS7_UNKNOWN;
-    message_type = ISUP_UNDEF;
+    *this = AmISUP();
 }
 
 int AmISUP::parse(const AmMimeBody *body)
@@ -1836,7 +1816,7 @@ int AmISUP::parse(const AmMimeBody *body)
         return -1;
     }
     DBG("parse ISUP payload as %s", proto_type_get_str(proto_type));
-    return parse_payload((const char *)body->getPayload(), body->getLen());
+    return parse_payload(body->getPayload(), body->getLen());
 }
 
 static AmISUP::isup_proto_type get_isup_proto_type(const string &s)
@@ -1894,44 +1874,43 @@ int AmISUP::parse_mime(const AmMimeBody *body)
     return 0;
 }
 
-int AmISUP::parse_payload(const char *buf, size_t len)
+/* parameter contents are at most 255 octets: the length is a single octet */
+#define ISUP_PARM_MAX_LEN 255
+/* decoders read a few octets at fixed positions without checking the parameter length */
+#define ISUP_PARM_PADDING 16
+
+/**
+ * Parse an ISUP message as carried in a SIP body (RFC 3204): message type, then the
+ * mandatory fixed part, the pointers, the mandatory variable part and the optional part
+ * (Q.763 1.3). There is no routing label and no CIC.
+ * Every offset and length is checked against the payload.
+ */
+int AmISUP::parse_payload(const unsigned char *buf, size_t len)
 {
-    // DBG("%s(%p,%ld)",FUNC_NAME,buf,len);
+    if (!buf || len < 1) {
+        ERROR("empty ISUP payload");
+        return -1;
+    }
 
-    // save buf
-    _buf = new char[len];
-    memcpy(_buf, buf, len);
-    _len = len;
+    raw.assign(reinterpret_cast<const char *>(buf), len);
 
-
-    struct isup_h *mh;
-    int           *parms       = NULL;
-    int            offset      = 0;
-    int            ourmessage  = -1;
-    int            fixedparams = 0, varparams = 0, optparams = 0;
-    int            res;
-    size_t         x;
-    unsigned char *opt_ptr = NULL;
-
-    mh = (struct isup_h *)buf;
-
-    // get message type
-    for (x = 0; x < sizeof(messages) / sizeof(struct message_data); x++)
-        if (messages[x].messagetype == mh->type)
+    int ourmessage = -1;
+    for (size_t x = 0; x < sizeof(messages) / sizeof(struct message_data); x++)
+        if (messages[x].messagetype == buf[0])
             ourmessage = x;
 
     if (ourmessage < 0) {
-        ERROR("uknown ISUP message type: 0x%02x", mh->type);
+        ERROR("unknown ISUP message type: 0x%02x", buf[0]);
         return -1;
     }
 
     message_data &md = messages[ourmessage];
-    message_type     = mh->type;
+    message_type     = buf[0];
 
-    fixedparams = md.mand_fixed_params;
-    varparams   = md.mand_var_params;
-    parms       = md.param_list;
-    optparams   = md.opt_params;
+    int  fixedparams = md.mand_fixed_params;
+    int  varparams   = md.mand_var_params;
+    int  optparams   = md.opt_params;
+    int *parms       = md.param_list;
 
     if (proto_type == SS7_ANSI) {
         switch (md.messagetype) {
@@ -1945,109 +1924,112 @@ int AmISUP::parse_payload(const char *buf, size_t len)
         }
     }
 
-    // parse fixed params
-    for (x = 0; x < (size_t)fixedparams; x++) {
-        res = parse_param(parms[x], (const char *)(mh->data + offset), len, PARM_TYPE_FIXED);
-        if (res < 0) {
+    size_t offset = 1;
+
+    // mandatory fixed part
+    for (int x = 0; x < fixedparams; x++) {
+        int res = -1;
+        if (offset < len)
+            res = parse_param(parms[x], buf + offset, len - offset, PARM_TYPE_FIXED);
+        if (res <= 0 || static_cast<size_t>(res) > len - offset) {
             ERROR("Unable to parse mandatory fixed parameter '%s'", param2str(parms[x]));
             return -1;
         }
-        len -= res;
         offset += res;
     }
 
-    if (varparams) {
-        offset += varparams; /* add one for the optionals */
-        len -= varparams;
+    /* one pointer per mandatory variable parameter, then one to the optional part.
+     * A pointer is the distance from itself to the length octet of its parameter */
+    const size_t pointers = offset;
+    if (len - offset < static_cast<size_t>(varparams + (optparams ? 1 : 0))) {
+        ERROR("ISUP payload is too short for the parameter pointers");
+        return -1;
     }
 
-    if (optparams) {
-        opt_ptr = &mh->data[offset++];
-        len++;
-    }
+    // mandatory variable part
+    for (int x = 0; x < varparams; x++) {
+        const size_t ptr   = pointers + x;
+        const size_t start = ptr + buf[ptr];
+        const int    parm  = parms[fixedparams + x];
 
-    for (; (x - fixedparams) < (size_t)varparams; x++) {
-        res = parse_param(parms[x], (const char *)(mh->data + offset), len, PARM_TYPE_VARIABLE);
-        if (res < 0) {
-            ERROR("Unable to parse mandatory variable parameter '%s'", param2str(parms[x]));
+        if (buf[ptr] == 0 || start >= len || buf[start] > len - start - 1) {
+            ERROR("mandatory variable parameter '%s' is outside of the ISUP payload", param2str(parm));
             return -1;
         }
-        len -= res;
-        offset += res;
+        if (parse_param(parm, buf + start + 1, buf[start], PARM_TYPE_VARIABLE) < 0) {
+            ERROR("Unable to parse mandatory variable parameter '%s'", param2str(parm));
+            return -1;
+        }
     }
 
-    if (optparams && *opt_ptr) {
-        while ((len > 0) && (mh->data[offset] != 0)) {
-            struct isup_parm_opt *optparm = (struct isup_parm_opt *)(mh->data + offset);
-            res = parse_param(optparm->type, (const char *)(mh->data + offset), optparm->len, PARM_TYPE_OPTIONAL);
-            if (res < 0) {
-                WARN("Unhandled optional parameter 0x%x '%s'", optparm->type, param2str(optparm->type));
-                res = optparm->len + 2;
-            }
-            len -= res;
-            offset += res;
+    // optional part: type and length octets, until the end of optional parameters octet (0)
+    if (!optparams)
+        return 0;
+
+    const size_t ptr = pointers + varparams;
+    if (buf[ptr] == 0) /* no optional part */
+        return 0;
+
+    size_t pos = ptr + buf[ptr];
+    while (pos < len && buf[pos] != 0) {
+        const unsigned char type = buf[pos];
+
+        if (len - pos < 2 || buf[pos + 1] > len - pos - 2) {
+            ERROR("optional parameter 0x%02x '%s' is outside of the ISUP payload", type, param2str(type));
+            return -1;
         }
+        if (parse_param(type, buf + pos + 2, buf[pos + 1], PARM_TYPE_OPTIONAL) < 0)
+            WARN("Unhandled optional parameter 0x%x '%s'", type, param2str(type));
+
+        pos += 2 + buf[pos + 1];
     }
 
     return 0;
 }
 
-
-int AmISUP::parse_param(int parm, const char *parmbuf, size_t maxlen, isup_parm_type parmtype)
+/**
+ * Decode one parameter.
+ * parmbuf/parmlen: the contents of a variable or optional parameter (after its length octet),
+ * or the rest of the payload for a fixed parameter.
+ * @return the length of a fixed parameter, 0 for another parameter, -1 if not decoded
+ */
+int AmISUP::parse_param(int parm, const unsigned char *parmbuf, size_t parmlen, isup_parm_type parmtype)
 {
-    int                   x;
-    int                   len        = 0;
-    struct isup_parm_opt *optparm    = NULL;
-    int                   totalparms = sizeof(parms) / sizeof(struct parm_func);
+    /* the decoders get a zero-padded copy: a parameter shorter than they expect
+     * must not make them read outside of the payload */
+    unsigned char buf[ISUP_PARM_MAX_LEN + ISUP_PARM_PADDING] = {};
+    const int     len = static_cast<int>(std::min(parmlen, static_cast<size_t>(ISUP_PARM_MAX_LEN)));
 
-    for (x = 0; x < totalparms; x++) {
+    memcpy(buf, parmbuf, len);
+
+    int totalparms = sizeof(parms) / sizeof(struct parm_func);
+    for (int x = 0; x < totalparms; x++) {
         if (parms[x].parm != parm)
             continue;
 
 #ifdef DUMP_ON_PARSING
         DBG("%s:", parms[x].name ? parms[x].name : "Unknown");
 #endif
-        DBG("receive_func: %p, type: %d, buf: %p, len: %ld", parms[x].receive, parmtype, parmbuf, maxlen);
-        if (parms[x].receive) {
-            switch (parmtype) {
-            case PARM_TYPE_FIXED: len = parms[x].receive(this, message_type, (unsigned char *)parmbuf, maxlen);
-#ifdef DUMP_ON_PARSING
-                if (parms[x].dump)
-                    parms[x].dump(this, message_type, (unsigned char *)parmbuf, maxlen);
-#endif
-                break;
-            case PARM_TYPE_VARIABLE: parms[x].receive(this, message_type, (unsigned char *)parmbuf + 1, parmbuf[0]);
-#ifdef DUMP_ON_PARSING
-                if (parms[x].dump)
-                    parms[x].dump(this, message_type, (unsigned char *)parmbuf + 1, parmbuf[0]);
-#endif
-                len = 1 + parmbuf[0];
-                break;
-            case PARM_TYPE_OPTIONAL:
-                optparm = (struct isup_parm_opt *)parmbuf;
-                parms[x].receive(this, message_type, optparm->data, optparm->len);
-#ifdef DUMP_ON_PARSING
-                if (parms[x].dump)
-                    parms[x].dump(this, message_type, optparm->data, optparm->len);
-#endif
-                len = 2 + optparm->len;
-                break;
+        DBG("receive_func: %p, type: %d, len: %d", parms[x].receive, parmtype, len);
+
+        if (!parms[x].receive) {
+            if (parmtype == PARM_TYPE_FIXED) {
+                WARN("missed receive function for fixed param of type: 0x%02x", parm);
+                return -1;
             }
-        } else {
-            switch (parmtype) {
-            case PARM_TYPE_VARIABLE: len = parmbuf[0] + 1; break;
-            case PARM_TYPE_OPTIONAL:
-                optparm = (struct isup_parm_opt *)parmbuf;
-                len     = optparm->len + 2;
-                break;
-            case PARM_TYPE_FIXED: WARN("missed receive function for fixed param of type: 0x%02x", parm); break;
-            }
+            return 0;
         }
-        return len;
+
+        int res = parms[x].receive(this, message_type, buf, len);
+#ifdef DUMP_ON_PARSING
+        if (parms[x].dump)
+            parms[x].dump(this, message_type, buf, len);
+#endif
+        return (parmtype == PARM_TYPE_FIXED) ? res : 0;
     }
-    optparm = (struct isup_parm_opt *)parmbuf;
-    DBG("Unknown Parameter (0x%x):", optparm->type);
-    return optparm->len + 2;
+
+    DBG("Unknown Parameter (0x%x)", parm);
+    return -1;
 }
 
 
@@ -2068,7 +2050,7 @@ void AmISUP::getInfo(AmArg &ret) const
 
 void AmISUP::raw_dump() const
 {
-    dump_buffer("AmISUP::raw_dump", _buf, _len);
+    dump_buffer("AmISUP::raw_dump", raw.data(), raw.size());
 }
 
 void AmISUP::dump() const
