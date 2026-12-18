@@ -1,3 +1,11 @@
+sems (1.226.0) stable; urgency=low
+  * trans_layer: fix sips scheme handling for route sets
+  * AmISUP: fix bounds-check on ISUP payload parsing
+  * http_client: fix ruby_auth with non-empty query
+  * AmSipSubscription: configurable lifetime for the REFER subscriptions
+  * AmArg: use std:variant
+ -- Michael Furmur <furmur@pm.me>  Fri, 18 Dec 2026 16:09:48 +0200
+
 sems (1.225.0) stable; urgency=low
   * fix crash on RTSP reply handling
  -- Michael Furmur <furmur@pm.me>  Thu, 10 Dec 2026 20:46:59 +0200
