@@ -746,6 +746,8 @@ int main(int argc, char *argv[])
     DBG("Loading plug-ins");
     AmPlugIn::instance()->init();
 
+    AmPlugIn::instance()->registerLoggingPlugins();
+
     if (AmPlugIn::instance()->load(AmConfig.modules_path, AmConfig.modules))
         goto error;
 
