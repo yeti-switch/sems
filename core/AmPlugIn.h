@@ -119,6 +119,7 @@ class AmPlugIn : public AmPayloadProvider {
     /** codec (amci) modules: name -> version and description */
     std::map<string, PluginInfo> audio_plugins;
     void                         addAudioPlugInInfo(void *h_dl, const amci_exports_t *exports, const string &file);
+    int configureAudioPlugIn(void *h_dl, const amci_exports_t *exports, const string &plugin_name);
 
     // AmCtrlInterfaceFactory *ctrlIface;
 

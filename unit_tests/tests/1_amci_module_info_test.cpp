@@ -1,11 +1,13 @@
 /*
- * Version and description of codec (amci) modules in AmPlugIn::dumpAudioPlugIns() and
- * core.show.modules (after the other modules): the test modules of unit_tests/amci_modules, loaded
- * here from the build directory, and the core codec module wav (loaded by the tester).
+ * Version, description and configuration of codec (amci) modules: AmPlugIn::dumpAudioPlugIns(),
+ * core.show.modules (after the other modules), amci_configure before module_load. The test
+ * modules of unit_tests/amci_modules, loaded here from the build directory, and the core codec
+ * module wav (loaded by the tester).
  */
 #include <gtest/gtest.h>
 
 #include "AmArg.h"
+#include "AmLcConfig.h"
 #include "AmPlugIn.h"
 #include "CoreRpc.h"
 
@@ -19,11 +21,18 @@
 using std::map;
 using std::string;
 
+/* their sections in sems.conf: amci_test_old has one too, which it cannot be given */
+static int load_test_modules()
+{
+    AmConfig.module_config["amci_test_cpp"] = " value = 42 ";
+    AmConfig.module_config["amci_test_old"] = "ignored = 1";
+    return AmPlugIn::instance()->load({ AMCI_TEST_MODULES_DIR }, { "amci_test_cpp", "amci_test_c", "amci_test_old" });
+}
+
 /* codec modules, with the test modules loaded (once per process) */
 static map<string, AmPlugIn::PluginInfo> dump_with_test_modules()
 {
-    static int rc =
-        AmPlugIn::instance()->load({ AMCI_TEST_MODULES_DIR }, { "amci_test_cpp", "amci_test_c", "amci_test_old" });
+    static int rc = load_test_modules();
     EXPECT_EQ(rc, 0) << "loading the test codec modules from " AMCI_TEST_MODULES_DIR;
 
     map<string, AmPlugIn::PluginInfo> modules;
@@ -37,8 +46,33 @@ TEST(AmciModuleInfo, VersionAndDescription)
     auto it      = modules.find("amci_test_cpp");
     ASSERT_NE(it, modules.end());
     EXPECT_EQ(it->second.version, "1.2.3-cpp");
-    /* asked for after module_load */
-    EXPECT_EQ(it->second.description, "C++ test module, loaded");
+    /* configured with the text of its section, then module_load, then the description */
+    EXPECT_EQ(it->second.description, "C++ test module, configured with ' value = 42 ', loaded");
+}
+
+/* a configuration the module rejects fails its loading (and so the start of sems); one it
+   accepts is given as is, before module_load */
+TEST(AmciModuleInfo, ConfigureRejected)
+{
+    dump_with_test_modules();
+
+    AmConfig.module_config["amci_test_badcfg"] = "mode = invalid";
+    EXPECT_NE(AmPlugIn::instance()->load({ AMCI_TEST_MODULES_DIR }, { "amci_test_badcfg" }), 0)
+        << "a rejected configuration must fail the loading";
+    map<string, AmPlugIn::PluginInfo> modules;
+    AmPlugIn::instance()->dumpAudioPlugIns(modules);
+    EXPECT_EQ(modules.count("amci_test_badcfg"), 0u) << "a module that failed to load is listed";
+
+    AmConfig.module_config["amci_test_badcfg"] = "mode = fine";
+    EXPECT_EQ(AmPlugIn::instance()->load({ AMCI_TEST_MODULES_DIR }, { "amci_test_badcfg" }), 0);
+    modules.clear();
+    AmPlugIn::instance()->dumpAudioPlugIns(modules);
+    auto it = modules.find("amci_test_badcfg");
+    ASSERT_NE(it, modules.end());
+    EXPECT_EQ(it->second.version, "7.8.9-badcfg");
+    EXPECT_EQ(it->second.description, "C test module, configured with 'mode = fine'");
+
+    AmConfig.module_config.erase("amci_test_badcfg");
 }
 
 TEST(AmciModuleInfo, VersionWithoutDescription)
@@ -107,5 +141,5 @@ TEST(AmciModuleInfo, ShowModulesRpc)
 
     /* the test module among the last rows, as dumped */
     ASSERT_EQ(codecs.count("amci_test_cpp"), 1u);
-    EXPECT_EQ(codecs["amci_test_cpp"].description, "C++ test module, loaded");
+    EXPECT_EQ(codecs["amci_test_cpp"].description, "C++ test module, configured with ' value = 42 ', loaded");
 }

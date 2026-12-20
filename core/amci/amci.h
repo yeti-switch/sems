@@ -437,6 +437,15 @@ struct amci_exports_t {
  *   amci_description  optional function returning a description of the module, called once
  *                     after its module_load (so it can tell what was selected at load time, e.g.
  *                     the implementation for the CPU); defined with AMCI_DESCRIPTION(function)
+ *
+ * Configuration of a codec module, a symbol of its own as well:
+ *
+ *   amci_configure    optional function given the text of the module's section in sems.conf
+ *                     (module "<name>" { ... }, as AmConfigFactory::configure() is given it, "" if
+ *                     there is none), called once before its module_load. It parses and checks it
+ *                     (e.g. with libconfuse, as the other modules do); a non-zero return fails the
+ *                     loading of the module, and so the start of sems; defined with
+ *                     AMCI_CONFIGURE(function)
  */
 #ifndef MODULE_VERSION
 #define MODULE_VERSION ""
@@ -450,6 +459,7 @@ struct amci_exports_t {
 
 #define AMCI_VERSION_SYMBOL     "amci_version"
 #define AMCI_DESCRIPTION_SYMBOL "amci_description"
+#define AMCI_CONFIGURE_SYMBOL   "amci_configure"
 
 /** module description function: a string that stays valid while the module is loaded, or NULL */
 typedef const char *(*amci_module_description_t)(void);
@@ -462,6 +472,19 @@ typedef const char *(*amci_module_description_t)(void);
     AMCI_EXPORT const char *amci_description(void)                                                                     \
     {                                                                                                                  \
         return fn();                                                                                                   \
+    }
+
+/** module configuration function: 0 if the configuration is accepted */
+typedef int (*amci_module_configure_t)(const char *config);
+
+/**
+ * Exports fn (int fn(const char *config)) as the configuration function of the module.
+ * @hideinitializer
+ */
+#define AMCI_CONFIGURE(fn)                                                                                             \
+    AMCI_EXPORT int amci_configure(const char *config)                                                                 \
+    {                                                                                                                  \
+        return fn(config);                                                                                             \
     }
 
 

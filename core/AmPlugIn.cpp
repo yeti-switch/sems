@@ -304,7 +304,7 @@ int AmPlugIn::loadPlugIn(const string &file, const string &plugin_name)
 
     bool has_sym = false;
     if (exports) {
-        if (loadAudioPlugIn(exports))
+        if (configureAudioPlugIn(h_dl, exports, plugin_name) || loadAudioPlugIn(exports))
             goto error;
         addAudioPlugInInfo(h_dl, exports, file);
         goto end;
@@ -555,6 +555,27 @@ AmLoggingFacility *AmPlugIn::getFactory4LogFaclty(const string &name)
     std::map<std::string, AmLoggingFacility *>::iterator it = name2logfac.find(name);
     if (it != name2logfac.end())
         return it->second;
+    return 0;
+}
+
+/* configuration of a codec module (amci.h: amci_configure), before its module_load: the text of
+   its section in sems.conf, under the name it is loaded by. Modules without amci_configure are
+   not configured (built before it, or without settings) */
+int AmPlugIn::configureAudioPlugIn(void *h_dl, const amci_exports_t *exports, const string &plugin_name)
+{
+    auto configure = reinterpret_cast<amci_module_configure_t>(dlsym(h_dl, AMCI_CONFIGURE_SYMBOL));
+    if (!configure)
+        return 0;
+
+    string config;
+    if (auto it = AmConfig.module_config.find(plugin_name); it != AmConfig.module_config.end())
+        config = it->second;
+
+    if (configure(config.c_str())) {
+        ERROR("error in codec module %s configuration!", exports->name ? exports->name : plugin_name.c_str());
+        return -1;
+    }
+    DBG("codec module %s configured", plugin_name.c_str());
     return 0;
 }
 
