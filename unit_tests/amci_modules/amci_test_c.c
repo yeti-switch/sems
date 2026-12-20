@@ -1,0 +1,15 @@
+/* test codec module, C: version (MODULE_VERSION), no description */
+#include "amci/amci.h"
+
+BEGIN_EXPORTS("amci_test_c", AMCI_NO_MODULEINIT, AMCI_NO_MODULEDESTROY)
+
+BEGIN_CODECS
+END_CODECS
+
+BEGIN_PAYLOADS
+END_PAYLOADS
+
+BEGIN_FILE_FORMATS
+END_FILE_FORMATS
+
+END_EXPORTS

@@ -87,6 +87,13 @@ class AmPayloadProvider {
  * \brief Container for loaded Plug-ins.
  */
 class AmPlugIn : public AmPayloadProvider {
+  public:
+    /** version and description of a plugin, for dumpPlugins() */
+    struct PluginInfo {
+        string version;
+        string description;
+    };
+
   private:
     static AmPlugIn *_instance;
 
@@ -108,6 +115,10 @@ class AmPlugIn : public AmPayloadProvider {
     std::map<string, AmPluginFactory *>              module_objects;
 
     std::map<std::tuple<int, string>, AmPluginFactory *> plugins_objects;
+
+    /** codec (amci) modules: name -> version and description */
+    std::map<string, PluginInfo> audio_plugins;
+    void                         addAudioPlugInInfo(void *h_dl, const amci_exports_t *exports, const string &file);
 
     // AmCtrlInterfaceFactory *ctrlIface;
 
@@ -287,9 +298,14 @@ class AmPlugIn : public AmPayloadProvider {
     AmLoggingFacility *getFactory4LogFaclty(const string &name);
 
     /**
-     * Dump all plugins with name and version
+     * Dump all factory plugins with name, version and description
      */
-    void dumpPlugins(std::map<string, string> &ret);
+    void dumpPlugins(std::map<string, PluginInfo> &ret);
+
+    /**
+     * Dump all codec (amci) modules with name, version and description
+     */
+    void dumpAudioPlugIns(std::map<string, PluginInfo> &ret);
 };
 
 #endif

@@ -19,3 +19,7 @@ ADD_LIBRARY(sems_${sems_module_name} MODULE ${${sems_module_name}_SRCS})
 TARGET_LINK_LIBRARIES(sems_${sems_module_name} ${CMAKE_DL_LIBS} ${sems_module_libs})
 SET_TARGET_PROPERTIES(sems_${sems_module_name} PROPERTIES OUTPUT_NAME ${sems_module_name})
 SET_TARGET_PROPERTIES(sems_${sems_module_name} PROPERTIES PREFIX "")
+
+# AmciModuleInfo tests (1_amci_module_info_test.cpp): load the test codec modules of ../amci_modules
+target_compile_definitions(sems_${sems_module_name} PRIVATE AMCI_TEST_MODULES_DIR="${AMCI_TEST_MODULES_DIR}")
+add_dependencies(sems_${sems_module_name} ${AMCI_TEST_MODULES})

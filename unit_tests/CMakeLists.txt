@@ -1,5 +1,7 @@
 find_package(GTest REQUIRED)
 
+# codec modules for the AmciModuleInfo tests, before tests/ which uses their directory
+add_subdirectory(amci_modules)
 add_subdirectory(tests)
 
 set(SEMS_UT sems-tester)

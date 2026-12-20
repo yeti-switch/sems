@@ -470,13 +470,18 @@ void CoreRpc::setDumpLevelFull(const AmArg &, AmArg &ret)
 
 void CoreRpc::showModules(const AmArg &, AmArg &ret)
 {
-    map<string, string> modules;
-    AmPlugIn::instance()->dumpPlugins(modules);
-    for (auto &module_it : modules) {
-        ret.push(AmArg());
-        AmArg &arg     = ret.back();
-        arg["name"]    = module_it.first;
-        arg["version"] = module_it.second;
+    /* factory plugins, then codec modules, each sorted by name */
+    map<string, AmPlugIn::PluginInfo> plugins, codecs;
+    AmPlugIn::instance()->dumpPlugins(plugins);
+    AmPlugIn::instance()->dumpAudioPlugIns(codecs);
+    for (const auto *modules : { &plugins, &codecs }) {
+        for (auto &module_it : *modules) {
+            ret.push(AmArg());
+            AmArg &arg         = ret.back();
+            arg["name"]        = module_it.first;
+            arg["version"]     = module_it.second.version;
+            arg["description"] = module_it.second.description;
+        }
     }
 }
 

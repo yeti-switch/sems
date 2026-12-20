@@ -306,6 +306,7 @@ int AmPlugIn::loadPlugIn(const string &file, const string &plugin_name)
     if (exports) {
         if (loadAudioPlugIn(exports))
             goto error;
+        addAudioPlugInInfo(h_dl, exports, file);
         goto end;
     }
 
@@ -555,6 +556,26 @@ AmLoggingFacility *AmPlugIn::getFactory4LogFaclty(const string &name)
     if (it != name2logfac.end())
         return it->second;
     return 0;
+}
+
+/* version and description of a loaded codec module (amci.h: amci_version, amci_description),
+   empty for modules built without them */
+void AmPlugIn::addAudioPlugInInfo(void *h_dl, const amci_exports_t *exports, const string &file)
+{
+    PluginInfo info;
+
+    if (auto version = static_cast<const char *>(dlsym(h_dl, AMCI_VERSION_SYMBOL)))
+        info.version = version;
+    if (auto description = reinterpret_cast<amci_module_description_t>(dlsym(h_dl, AMCI_DESCRIPTION_SYMBOL))) {
+        if (const char *s = description())
+            info.description = s;
+    }
+
+    string name = exports->name && *exports->name ? exports->name : file;
+    if (!audio_plugins.emplace(name, info).second)
+        WARN("codec module '%s' (%s) loaded twice", name.c_str(), file.c_str());
+    DBG("codec module '%s' version '%s' description '%s'", name.c_str(), info.version.c_str(),
+        info.description.c_str());
 }
 
 int AmPlugIn::loadAudioPlugIn(amci_exports_t *exports)
@@ -912,12 +933,17 @@ AmSessionFactory *AmPlugIn::findSessionFactory(const AmSipRequest &req, string &
     return session_factory;
 }
 
-void AmPlugIn::dumpPlugins(std::map<string, string> &ret)
+void AmPlugIn::dumpPlugins(std::map<string, PluginInfo> &ret)
 {
     std::for_each(plugins_objects.begin(), plugins_objects.end(),
                   [&ret](const std::pair<std::tuple<int, string>, AmPluginFactory *> &pf) {
-                      ret[pf.second->getName()] = pf.second->getVersion();
+                      ret[pf.second->getName()] = PluginInfo{ pf.second->getVersion(), string() };
                   });
+}
+
+void AmPlugIn::dumpAudioPlugIns(std::map<string, PluginInfo> &ret)
+{
+    ret.insert(audio_plugins.begin(), audio_plugins.end());
 }
 
 #define REGISTER_STUFF(comp_name, map_name, param_name)                                                                \

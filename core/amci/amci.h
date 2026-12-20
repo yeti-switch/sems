@@ -424,7 +424,45 @@ struct amci_exports_t {
  * @hideinitializer
  */
 #define BEGIN_EXPORTS(name, module_load, module_destroy)                                                               \
-    struct amci_exports_t amci_exports = { name, module_load, module_destroy,
+    AMCI_EXPORT const char amci_version[] = MODULE_VERSION;                                                            \
+    struct amci_exports_t amci_exports    = { name, module_load, module_destroy,
+
+/*
+ * Version and description of a codec module, shown by core.show.modules. Symbols of their own,
+ * looked up when the module is loaded, rather than fields of amci_exports_t: modules built
+ * before them still load (with an empty version and description).
+ *
+ *   amci_version      MODULE_VERSION of the module build (module.rules.txt: from its
+ *                     debian/changelog), defined by BEGIN_EXPORTS
+ *   amci_description  optional function returning a description of the module, called once
+ *                     after its module_load (so it can tell what was selected at load time, e.g.
+ *                     the implementation for the CPU); defined with AMCI_DESCRIPTION(function)
+ */
+#ifndef MODULE_VERSION
+#define MODULE_VERSION ""
+#endif
+
+#ifdef __cplusplus
+#define AMCI_EXPORT extern "C" __attribute__((visibility("default")))
+#else
+#define AMCI_EXPORT __attribute__((visibility("default")))
+#endif
+
+#define AMCI_VERSION_SYMBOL     "amci_version"
+#define AMCI_DESCRIPTION_SYMBOL "amci_description"
+
+/** module description function: a string that stays valid while the module is loaded, or NULL */
+typedef const char *(*amci_module_description_t)(void);
+
+/**
+ * Exports fn (const char *fn(void)) as the description of the module.
+ * @hideinitializer
+ */
+#define AMCI_DESCRIPTION(fn)                                                                                           \
+    AMCI_EXPORT const char *amci_description(void)                                                                     \
+    {                                                                                                                  \
+        return fn();                                                                                                   \
+    }
 
 
 /**
