@@ -1,3 +1,10 @@
+sems (1.226.2) stable; urgency=low
+  * amci
+    * add AMCI_CONFIGURE helper to add configure() function for audio plugins
+    * add AMCI_DESCRIPTION helper to export custom description for audio plugins
+    * show audio plugins version,description in `core.show.modules` RPC method output
+ -- Michael Furmur <furmur@pm.me>  Mon, 21 Dec 2026 01:15:48 +0200
+
 sems (1.226.1) stable; urgency=low
   * fix logging on plugins load
  -- Michael Furmur <furmur@pm.me>  Fri, 18 Dec 2026 20:05:16 +0200
