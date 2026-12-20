@@ -425,7 +425,7 @@ struct amci_exports_t {
  */
 #define BEGIN_EXPORTS(name, module_load, module_destroy)                                                               \
     AMCI_EXPORT const char amci_version[] = MODULE_VERSION;                                                            \
-    struct amci_exports_t amci_exports    = { name, module_load, module_destroy,
+    struct amci_exports_t  amci_exports   = { name, module_load, module_destroy,
 
 /*
  * Version and description of a codec module, shown by core.show.modules. Symbols of their own,
