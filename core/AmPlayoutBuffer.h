@@ -45,11 +45,13 @@ using std::multiset;
 #define WSOLA_START_OFF  10 * sample_rate / 1000
 #define WSOLA_SCALED_WIN 50
 
-// the maximum packet size that will be processed (80ms)
-#define MAX_PACKET_SAMPLES 80 * SYSTEM_SAMPLECLOCK_RATE / 1000
+// the maximum packet size that will be processed (80ms); the buffers are sized
+// for the highest codec rate: a stream's rate may be above SYSTEM_SAMPLECLOCK_RATE
+// (TEMPLATE_SEG of a 48 kHz stream, 480 samples, overflowed a merge_buf of 320)
+#define MAX_PACKET_SAMPLES 80 * AMCI_MAX_CODEC_SAMPLE_RATE / 1000
 // search segments of size TEMPLATE_SEG samples (10 ms)
 #define TEMPLATE_SEG        10 * sample_rate / 1000
-#define STATIC_TEMPLATE_SEG 10 * SYSTEM_SAMPLECLOCK_RATE / 1000
+#define STATIC_TEMPLATE_SEG 10 * AMCI_MAX_CODEC_SAMPLE_RATE / 1000
 
 // Maximum value: AUDIO_BUFFER_SIZE / 2
 // Note: plc result get stored in our back buffer

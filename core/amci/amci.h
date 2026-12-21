@@ -36,6 +36,12 @@
 #define SYSTEM_SAMPLECLOCK_RATE 32000
 #endif
 
+/** the highest PCM rate a codec may declare (its payload's sample_rate): the
+ *  B2B playout buffers are sized for it, also above SYSTEM_SAMPLECLOCK_RATE */
+#ifndef AMCI_MAX_CODEC_SAMPLE_RATE
+#define AMCI_MAX_CODEC_SAMPLE_RATE 48000
+#endif
+
 /*#ifdef __cplusplus
 extern "C" {
 #endif*/
