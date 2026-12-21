@@ -223,6 +223,10 @@ int AmRtpAudio::receive(unsigned long long system_ts)
                 continue;
         }
 
+        // the payload's RTP timestamp, for codecs that place frames by it
+        if (AMCI_CODEC_EXT_HAS(codec_ext, rx_ts))
+            codec_ext->rx_ts(fmt->getHCodec(), last_recv_ts);
+
         int decoded_size = decode(static_cast<unsigned int>(size));
         if (decoded_size <= 0) {
             if (rtp_stats.current_rx) {
@@ -247,6 +251,32 @@ int AmRtpAudio::receive(unsigned long long system_ts)
         if (rtp_fmt->getRate() != rtp_fmt->getTSRate() && 0 != rtp_fmt->getTSRate()) {
             adjusted_rtp_ts = last_recv_ts * static_cast<unsigned long long>(rtp_fmt->getRate()) /
                               static_cast<unsigned long long>(rtp_fmt->getTSRate());
+        }
+
+        // payloads that start before the end of the previous one repeat
+        // earlier frames (redundancy, RFC 2198, RFC 4867 4.1): keep at least
+        // that much playout delay, plus 10 ms, so that a lost packet's audio
+        // can still be played from its copy
+        {
+            u_int32_t start = static_cast<u_int32_t>(adjusted_rtp_ts);
+            u_int32_t len   = PCM16_B2S(static_cast<u_int32_t>(decoded_size));
+            if (rx_end_valid) {
+                int32_t overlap = static_cast<int32_t>(rx_end - start);
+                if (overlap > 0 && static_cast<u_int32_t>(overlap) < len &&
+                    static_cast<u_int32_t>(overlap) <= static_cast<u_int32_t>(rtp_fmt->getRate()) / 4)
+                {
+                    u_int32_t want = static_cast<u_int32_t>(overlap) + static_cast<u_int32_t>(rtp_fmt->getRate()) / 100;
+                    if (want > playout_buffer->getMinDelay()) {
+                        CLASS_DBG("payloads with redundancy (%d samples): playout delay at least %u", overlap, want);
+                        playout_buffer->setMinDelay(want);
+                    }
+                }
+            }
+            int32_t ahead = static_cast<int32_t>(start + len - rx_end);
+            // later audio, or a new time base (a jump back by more than the payload)
+            if (!rx_end_valid || ahead > 0 || ahead <= -static_cast<int32_t>(rtp_fmt->getRate() / 4))
+                rx_end = start + len;
+            rx_end_valid = true;
         }
 
         playout_buffer->write(wallclock_ts, static_cast<u_int32_t>(adjusted_rtp_ts),
@@ -419,8 +449,10 @@ int AmRtpAudio::put(unsigned long long system_ts, unsigned char *buffer, int inp
 
     // codecs with DTX mark the first packet of a talk spurt (RFC 3551 4.1)
     bool marker = AMCI_CODEC_EXT_HAS(codec_ext, marker) && codec_ext->marker(fmt->getHCodec());
+    // redundant frames ahead of the new ones: an earlier RTP timestamp (RFC 4867 4.1)
+    unsigned int ts_back = AMCI_CODEC_EXT_HAS(codec_ext, tx_ts_back) ? codec_ext->tx_ts_back(fmt->getHCodec()) : 0;
 
-    return send(tx_user_ts, static_cast<unsigned char *>(samples), static_cast<unsigned int>(s), marker);
+    return send(tx_user_ts, static_cast<unsigned char *>(samples), static_cast<unsigned int>(s), marker, ts_back);
 }
 
 void AmRtpAudio::put_on_idle(unsigned long long system_ts)

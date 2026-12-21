@@ -108,6 +108,16 @@ class AmPlayoutBuffer {
     /** let the codec's PLC fill gaps of up to ms (e.g. comfort noise between
      *  DTX SID updates), also before a talk spurt; 0: the default limit */
     void setPlcMaxMs(unsigned int ms) { plc_max_ms = ms; }
+
+    /** keep at least this much delay (samples; the adaptive buffer):
+     *  payloads that repeat earlier frames (redundancy, RFC 2198, RFC 4867)
+     *  fill a lost packet's audio only if it is still to be played when they
+     *  come */
+    void      setMinDelay(u_int32_t samples) { min_delay = samples; }
+    u_int32_t getMinDelay() const { return min_delay; }
+
+  protected:
+    u_int32_t min_delay = 0;
 };
 
 /** \brief adaptive playout buffer */

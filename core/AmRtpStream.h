@@ -462,8 +462,10 @@ class AmRtpStream : public AmObject
 
     int send_udptl(unsigned int ts, unsigned char *buffer, unsigned int size);
 
-    /** marker: the RTP marker bit */
-    int send(unsigned int ts, unsigned char *buffer, unsigned int size, bool marker = false);
+    /** marker: the RTP marker bit; ts_back: the payload starts that many
+        samples before ts (redundant frames ahead of the new ones, RFC 4867
+        4.1), its RTP timestamp is that much earlier */
+    int send(unsigned int ts, unsigned char *buffer, unsigned int size, bool marker = false, unsigned int ts_back = 0);
 
     int compile_and_send(const int payload, bool marker, unsigned int ts, unsigned char *buffer, unsigned int size);
 

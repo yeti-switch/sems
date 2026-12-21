@@ -108,8 +108,10 @@ void AmPlayoutBuffer::write(u_int32_t ref_ts, u_int32_t rtp_ts, int16_t *buf, u_
     write_buffer(ref_ts, mapped_ts, buf, len);
 
     // update last_ts to end of received packet
-    // if not out-of-sequence
-    if (ts_less()(last_ts, mapped_ts) || last_ts == mapped_ts)
+    // if not out-of-sequence; a payload that starts before last_ts but ends
+    // after it (redundancy: it repeats earlier frames ahead of new ones) moves
+    // it on too, else the next payload looks like a gap to conceal
+    if (ts_less()(last_ts, mapped_ts + len))
         last_ts = mapped_ts + len;
 }
 
@@ -246,6 +248,8 @@ void AmAdaptivePlayout::write_buffer(u_int32_t ref_ts, u_int32_t ts, int16_t *bu
 {
     // predict next delay
     u_int32_t p_delay = next_delay(ref_ts, ts);
+    if (min_delay && ts_less()(p_delay, min_delay))
+        p_delay = min_delay;
 
     u_int32_t old_off = wsola_off;
     ts += old_off;
