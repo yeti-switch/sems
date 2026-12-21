@@ -1226,9 +1226,24 @@ void AmB2BSession::computeRelayMask(const SdpMedia &m, bool &enable, PayloadMask
     mask.clear();
     map.clear();
 
-    const AmSdp &other_remote_sdp = media_session->getRemoteSdp(!a_leg);
-    // our local SDP of this leg: the codec parameters as this leg's remote negotiated them
+    const AmSdp *other_remote = &media_session->getRemoteSdp(!a_leg);
+    // our local SDP of the receiving leg: the codec parameters as it negotiated them
     const AmSdp *this_local_sdp = &media_session->getLocalSdp(a_leg);
+    // m may be the other leg's remote media: an application may recompute the
+    // relay of the other direction from this leg (sems-yeti's
+    // SBCCallLeg::onSdpCompleted() calls updateStreams(false, this) from the
+    // A leg). Then this leg's remote sends and the other leg's receives;
+    // comparing the other leg's SDP with itself would relay every payload of
+    // the same codec, whatever this leg negotiated.
+    for (const auto &om : other_remote->media) {
+        if (&om == &m) {
+            other_remote   = &media_session->getRemoteSdp(a_leg);
+            this_local_sdp = &media_session->getLocalSdp(!a_leg);
+            DBG("computeRelayMask: media of the other leg, this leg's remote is the sender");
+            break;
+        }
+    }
+    const AmSdp &other_remote_sdp = *other_remote;
 
     DBG("m.payloads.size = %zd", m.payloads.size());
     DBG("other_remote_sdp.media.size = %zd", other_remote_sdp.media.size());
