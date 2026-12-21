@@ -36,8 +36,11 @@ if (BUILD_TESTING)
 
     if(ENABLE_LLVM_COVERAGE)
         set(COV_DIR ${CMAKE_BINARY_DIR}/coverage)
+        set(COV_AUDIO_PLUGINS adpcm amr codec2 g722 g729 gsm ilbc isac l16 opus silk speex wav)
+        string(JOIN "|" COV_AUDIO_REGEX ${COV_AUDIO_PLUGINS})
+        string(JOIN "," COV_AUDIO_GLOB ${COV_AUDIO_PLUGINS})
         set(COV_ARGS -instr-profile=${COV_DIR}/coverage.profdata
-            --ignore-filename-regex='/usr/include/|/unit_tests/|^${CMAKE_BINARY_DIR}/')
+            --ignore-filename-regex='/usr/include/|/unit_tests/|^${CMAKE_BINARY_DIR}/|/core/plug-in/\(${COV_AUDIO_REGEX}\)/|/apps/mp3/')
 
         # %m: every instrumented binary (tester, libsems, modules) merges into its own file
         # across the test processes; failed tests do not abort the report
@@ -58,6 +61,7 @@ if (BUILD_TESTING)
                     -o ${COV_DIR}/coverage.cobertura.xml --output-types cobertura
                     --llvm --llvm-path=/usr/bin --ignore-not-existing
                     --ignore '/usr/*' --ignore 'build/*' --ignore '*unit_tests/*'
+                    --ignore 'core/plug-in/{${COV_AUDIO_GLOB}}/*' --ignore 'apps/mp3/*'
             COMMAND perl -pi -e 's|<methods>.*?</methods>|<methods/>|g' ${COV_DIR}/coverage.cobertura.xml
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
         )
