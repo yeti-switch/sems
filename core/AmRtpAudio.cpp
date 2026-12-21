@@ -30,6 +30,8 @@
 #include "AmAudioFileRecorderStereoMP3.h"
 #include "AmSession.h"
 #include "AmPlayoutBuffer.h"
+#include "AmPlugIn.h"
+#include "amci/amci.h"
 #include "AmUtils.h"
 #include <sys/time.h>
 #include <assert.h>
@@ -221,6 +223,10 @@ int AmRtpAudio::receive(unsigned long long system_ts)
                 continue;
         }
 
+        // the payload's RTP timestamp, for codecs that place frames by it
+        if (AMCI_CODEC_EXT_HAS(codec_ext, rx_ts))
+            codec_ext->rx_ts(fmt->getHCodec(), last_recv_ts);
+
         int decoded_size = decode(static_cast<unsigned int>(size));
         if (decoded_size <= 0) {
             if (rtp_stats.current_rx) {
@@ -245,6 +251,32 @@ int AmRtpAudio::receive(unsigned long long system_ts)
         if (rtp_fmt->getRate() != rtp_fmt->getTSRate() && 0 != rtp_fmt->getTSRate()) {
             adjusted_rtp_ts = last_recv_ts * static_cast<unsigned long long>(rtp_fmt->getRate()) /
                               static_cast<unsigned long long>(rtp_fmt->getTSRate());
+        }
+
+        // payloads that start before the end of the previous one repeat
+        // earlier frames (redundancy, RFC 2198, RFC 4867 4.1): keep at least
+        // that much playout delay, plus 10 ms, so that a lost packet's audio
+        // can still be played from its copy
+        {
+            u_int32_t start = static_cast<u_int32_t>(adjusted_rtp_ts);
+            u_int32_t len   = PCM16_B2S(static_cast<u_int32_t>(decoded_size));
+            if (rx_end_valid) {
+                int32_t overlap = static_cast<int32_t>(rx_end - start);
+                if (overlap > 0 && static_cast<u_int32_t>(overlap) < len &&
+                    static_cast<u_int32_t>(overlap) <= static_cast<u_int32_t>(rtp_fmt->getRate()) / 4)
+                {
+                    u_int32_t want = static_cast<u_int32_t>(overlap) + static_cast<u_int32_t>(rtp_fmt->getRate()) / 100;
+                    if (want > playout_buffer->getMinDelay()) {
+                        CLASS_DBG("payloads with redundancy (%d samples): playout delay at least %u", overlap, want);
+                        playout_buffer->setMinDelay(want);
+                    }
+                }
+            }
+            int32_t ahead = static_cast<int32_t>(start + len - rx_end);
+            // later audio, or a new time base (a jump back by more than the payload)
+            if (!rx_end_valid || ahead > 0 || ahead <= -static_cast<int32_t>(rtp_fmt->getRate() / 4))
+                rx_end = start + len;
+            rx_end_valid = true;
         }
 
         playout_buffer->write(wallclock_ts, static_cast<u_int32_t>(adjusted_rtp_ts),
@@ -361,7 +393,66 @@ int AmRtpAudio::put(unsigned long long system_ts, unsigned char *buffer, int inp
 
     update_user_ts(system_ts);
 
-    return send(tx_user_ts, static_cast<unsigned char *>(samples), static_cast<unsigned int>(s));
+    // RTCP-APP requests from the peer (3GPP TS 26.114 10.2.1)
+    if (AMCI_CODEC_EXT_HAS(codec_ext, rtcp_app_received)) {
+        unsigned char data[RTCP_APP_MAX_REQUESTS];
+        unsigned int  len = 0;
+        {
+            AmLock l(rtp_stats);
+            if (rtp_stats.rtcp_app_seq != rtcp_app_seen) {
+                len = rtp_stats.rtcp_app_len;
+                memcpy(data, rtp_stats.rtcp_app_data, len);
+                rtcp_app_seen = rtp_stats.rtcp_app_seq;
+            }
+        }
+        if (len)
+            codec_ext->rtcp_app_received(fmt->getHCodec(), data, len);
+    } else if (AMCI_CODEC_EXT_HAS(codec_ext, rtcp_app_cmr)) {
+        // only the codec mode request (10.2.1.5)
+        int cmr = -1;
+        {
+            AmLock l(rtp_stats);
+            if (rtp_stats.rtcp_app_cmr_seq != rtcp_app_cmr_seen) {
+                cmr               = rtp_stats.rtcp_app_cmr;
+                rtcp_app_cmr_seen = rtp_stats.rtcp_app_cmr_seq;
+            }
+        }
+        if (cmr >= 0)
+            codec_ext->rtcp_app_cmr(fmt->getHCodec(), cmr);
+    }
+
+    // RTCP-APP requests of the codec
+    if (AMCI_CODEC_EXT_HAS(codec_ext, rtcp_app_request)) {
+        unsigned char req[RTCP_APP_MAX_REQUESTS];
+        unsigned int  n = codec_ext->rtcp_app_request(fmt->getHCodec(), req, sizeof(req));
+        if (n && n <= sizeof(req))
+            queueRtcpApp(req, n);
+    }
+
+    // the peer's report on what we send
+    if (AMCI_CODEC_EXT_HAS(codec_ext, rtcp_report)) {
+        bool         report = false;
+        unsigned int lost = 0, jitter = 0, rtt = 0;
+        {
+            AmLock l(rtp_stats);
+            if (rtp_stats.rtcp_rr_recv != rtcp_rr_seen) {
+                report       = true;
+                lost         = rtp_stats.rtcp_remote_fraction_lost;
+                jitter       = rtp_stats.rtcp_remote_jitter_last;
+                rtt          = rtp_stats.rtcp_rtt_last;
+                rtcp_rr_seen = rtp_stats.rtcp_rr_recv;
+            }
+        }
+        if (report)
+            codec_ext->rtcp_report(fmt->getHCodec(), lost, jitter, rtt);
+    }
+
+    // codecs with DTX mark the first packet of a talk spurt (RFC 3551 4.1)
+    bool marker = AMCI_CODEC_EXT_HAS(codec_ext, marker) && codec_ext->marker(fmt->getHCodec());
+    // redundant frames ahead of the new ones: an earlier RTP timestamp (RFC 4867 4.1)
+    unsigned int ts_back = AMCI_CODEC_EXT_HAS(codec_ext, tx_ts_back) ? codec_ext->tx_ts_back(fmt->getHCodec()) : 0;
+
+    return send(tx_user_ts, static_cast<unsigned char *>(samples), static_cast<unsigned int>(s), marker, ts_back);
 }
 
 void AmRtpAudio::put_on_idle(unsigned long long system_ts)
@@ -419,6 +510,7 @@ AmRtpStream::InitResult AmRtpAudio::init(const AmSdp &local, const AmSdp &remote
 
         amci_codec_t *codec = fmt->getCodec();
         use_default_plc     = ((codec == nullptr) || (codec->plc == nullptr));
+        updateCodecExt();
 
 #ifndef USE_SPANDSP_PLC
         fec.reset(new LowcFE(static_cast<unsigned int>(getSampleRate())));
@@ -527,6 +619,7 @@ int AmRtpAudio::setCurrentPayload(int payload, int frame_size)
         if (!ret) {
             amci_codec_t *codec = fmt->getCodec();
             use_default_plc     = ((codec == nullptr) || (codec->plc == nullptr));
+            updateCodecExt();
             if (old_rate != fmt->getRate()) {
 #ifndef USE_SPANDSP_PLC
                 fec.reset(new LowcFE(fmt->getRate()));
@@ -539,6 +632,20 @@ int AmRtpAudio::setCurrentPayload(int payload, int frame_size)
     } else {
         return 0;
     }
+}
+
+void AmRtpAudio::updateCodecExt()
+{
+    amci_codec_t *codec = fmt.get() ? fmt->getCodec() : nullptr;
+    codec_ext           = codec ? AmPlugIn::instance()->codecExt(codec->id) : nullptr;
+    unsigned int max_ms = 0;
+    if (!use_default_plc && AMCI_CODEC_EXT_HAS(codec_ext, plc_max_ms))
+        max_ms = codec_ext->plc_max_ms;
+    if (playout_buffer.get())
+        playout_buffer->setPlcMaxMs(max_ms);
+    // the RTCP-APP requests the remote accepts (a=3gpp_mtsi_app_adapt), none without RTCP
+    if (AMCI_CODEC_EXT_HAS(codec_ext, rtcp_app_peer) && fmt.get() && fmt->getHCodec())
+        codec_ext->rtcp_app_peer(fmt->getHCodec(), rtcp_off ? nullptr : remote_app_adapt.c_str());
 }
 
 unsigned int AmRtpAudio::conceal_loss(unsigned int ts_diff, unsigned char *buffer)
@@ -636,6 +743,7 @@ void AmRtpAudio::resetPlayoutBuffer()
         DBG("Simple playout buffer activated");
         break;
     }
+    updateCodecExt();
 }
 
 void AmRtpAudio::setMaxRtpTime(uint32_t ts)

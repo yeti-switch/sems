@@ -9,6 +9,9 @@
 #include <unordered_map>
 #include <cmath>
 
+/** octets of 3GPP TS 26.114 RTCP-APP requests (one or two octets each) kept or sent at most */
+#define RTCP_APP_MAX_REQUESTS 32
+
 const int MAX_DROPOUT      = 3000;
 const int MAX_MISORDER     = 100;
 const int MIN_SEQUENTIAL   = 2;
@@ -124,6 +127,24 @@ struct RtcpBidirectionalStat : public AmMutex {
 
     uint32_t sr_lsr; /* last SR timestamp from sender report */
     timeval  sr_recv_time;
+
+    /** codec mode request of the last RTCP-APP packet with name "3GM7"
+        (3GPP TS 26.114 10.2.1.5); rtcp_app_cmr_seq counts them */
+    int      rtcp_app_cmr;
+    uint32_t rtcp_app_cmr_seq;
+
+    /** the requests (application-dependent data) of the last RTCP-APP packet
+        with name "3GM7" (3GPP TS 26.114 10.2.1); rtcp_app_seq counts them */
+    unsigned char rtcp_app_data[RTCP_APP_MAX_REQUESTS];
+    unsigned int  rtcp_app_len;
+    uint32_t      rtcp_app_seq;
+
+    /** the last report block the remote sent about our stream (RR or SR):
+        fraction lost (/256), interarrival jitter (RTP timestamp units), RTT
+        (usec, 0: not known) */
+    uint8_t  rtcp_remote_fraction_lost;
+    uint32_t rtcp_remote_jitter_last;
+    uint32_t rtcp_rtt_last;
 
     MathStat<uint32_t> rtt;                /**< Round trip delay statistic(in usec) */
     MathStat<uint32_t> rtcp_remote_jitter; /** rx jitter from remote reports statistic(in usec) */

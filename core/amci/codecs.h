@@ -88,6 +88,7 @@
 
 #define CODEC_AMR   55
 #define CODEC_AMRWB 56
+#define CODEC_EVS   57
 
 #define CODEC_OPUS 60
 

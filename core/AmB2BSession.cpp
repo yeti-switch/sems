@@ -26,11 +26,14 @@
  */
 
 #include "AmB2BSession.h"
+#include "AmPlugIn.h"
+#include "amci/amci.h"
 #include "AmSessionContainer.h"
 #include "ampi/MonitoringAPI.h"
 #include "AmUtils.h"
 #include "sip/hash.h"
 
+#include <algorithm>
 #include <assert.h>
 
 // helpers
@@ -1168,6 +1171,63 @@ void AmB2BSession::clearRtpReceiverRelay()
     }
 }
 
+/* The format parameters of a remote payload as its leg negotiated them: with
+ * the matching payload of the leg's local SDP, if there is one yet (the same
+ * payload type first, else the same encoding name and clock rate). */
+static string negotiated_fmtp(const amci_codec_ext_t *ext, const AmSdp &local_sdp, int media_type,
+                              const SdpPayload &remote_pl)
+{
+    for (const auto &lm : local_sdp.media) {
+        if (lm.type != media_type)
+            continue; // TODO: use explicit stream index (as computeRelayMask)
+        const SdpPayload *match = nullptr;
+        for (const auto &lp : lm.payloads) {
+            if (lp.clock_rate != remote_pl.clock_rate ||
+                strcasecmp(lp.encoding_name.c_str(), remote_pl.encoding_name.c_str()))
+                continue;
+            if (lp.payload_type == remote_pl.payload_type) {
+                match = &lp;
+                break;
+            }
+            if (!match)
+                match = &lp;
+        }
+        if (match)
+            return AmPlugIn::effectiveFmtp(ext, match->sdp_format_parameters, remote_pl.sdp_format_parameters);
+        break;
+    }
+    return remote_pl.sdp_format_parameters;
+}
+
+bool AmB2BSession::relayFmtpCompatible(const SdpPayload &sender, const SdpPayload &receiver,
+                                       const AmSdp *receiver_local, int media_type)
+{
+    // a different number of channels (a=rtpmap encoding parameters, none = 1)
+    // is a different stream format for every codec
+    if (std::max(sender.encoding_param, 1) != std::max(receiver.encoding_param, 1)) {
+        DBG("%s/%d: %d -> %d channels, transcoding", receiver.encoding_name.c_str(), receiver.clock_rate,
+            std::max(sender.encoding_param, 1), std::max(receiver.encoding_param, 1));
+        return false;
+    }
+
+    const amci_codec_ext_t *ext =
+        AmPlugIn::instance()->payloadCodecExt(receiver.encoding_name, static_cast<unsigned int>(receiver.clock_rate));
+    if (!AMCI_CODEC_EXT_HAS(ext, fmtp_relay_compatible))
+        return true;
+
+    /* The sender is taken by the parameters it declared itself: it follows
+     * its own SDP, and a restriction only the other side's SDP has (e.g. a
+     * mode-set an answer added) is not trusted for relaying. The receiver is
+     * taken by what its leg negotiated (its remote and our local SDP). */
+    const string &s = sender.sdp_format_parameters;
+    string        r =
+        receiver_local ? negotiated_fmtp(ext, *receiver_local, media_type, receiver) : receiver.sdp_format_parameters;
+    bool ok = ext->fmtp_relay_compatible(s.c_str(), r.c_str()) != 0;
+    DBG("%s/%d: fmtp [%s] -> [%s] %s", receiver.encoding_name.c_str(), receiver.clock_rate, s.c_str(), r.c_str(),
+        ok ? "can be relayed" : "not compatible, transcoding");
+    return ok;
+}
+
 void AmB2BSession::computeRelayMask(const SdpMedia &m, bool &enable, PayloadMask &mask, PayloadRelayMap &map)
 {
     enable = false;
@@ -1175,7 +1235,27 @@ void AmB2BSession::computeRelayMask(const SdpMedia &m, bool &enable, PayloadMask
     mask.clear();
     map.clear();
 
-    const AmSdp &other_remote_sdp = media_session->getRemoteSdp(!a_leg);
+    const AmSdp *other_remote = &media_session->getRemoteSdp(!a_leg);
+    // our local SDPs of the receiving and the sending leg: the codec
+    // parameters as each leg negotiated them
+    const AmSdp *this_local_sdp  = &media_session->getLocalSdp(a_leg);
+    const AmSdp *other_local_sdp = &media_session->getLocalSdp(!a_leg);
+    // m may be the other leg's remote media: an application may recompute the
+    // relay of the other direction from this leg (sems-yeti's
+    // SBCCallLeg::onSdpCompleted() calls updateStreams(false, this) from the
+    // A leg). Then this leg's remote sends and the other leg's receives;
+    // comparing the other leg's SDP with itself would relay every payload of
+    // the same codec, whatever this leg negotiated.
+    for (const auto &om : other_remote->media) {
+        if (&om == &m) {
+            other_remote    = &media_session->getRemoteSdp(a_leg);
+            this_local_sdp  = &media_session->getLocalSdp(!a_leg);
+            other_local_sdp = &media_session->getLocalSdp(a_leg);
+            DBG("computeRelayMask: media of the other leg, this leg's remote is the sender");
+            break;
+        }
+    }
+    const AmSdp &other_remote_sdp = *other_remote;
 
     DBG("m.payloads.size = %zd", m.payloads.size());
     DBG("other_remote_sdp.media.size = %zd", other_remote_sdp.media.size());
@@ -1201,7 +1281,8 @@ void AmB2BSession::computeRelayMask(const SdpMedia &m, bool &enable, PayloadMask
                     }
                 } else if (local_payload.clock_rate == other_remote_payload.clock_rate &&
                            0 == strcasecmp(local_payload.encoding_name.c_str(),
-                                           other_remote_payload.encoding_name.c_str()))
+                                           other_remote_payload.encoding_name.c_str()) &&
+                           relayFmtpCompatible(other_remote_payload, local_payload, this_local_sdp, m.type))
                 {
                     mask.set(static_cast<unsigned char>(other_remote_payload.payload_type));
                     if (other_remote_payload.payload_type != local_payload.payload_type) {
@@ -1219,6 +1300,57 @@ void AmB2BSession::computeRelayMask(const SdpMedia &m, bool &enable, PayloadMask
             break;
         } // for(auto const &other_remote_media : other_remote_sdp.media)
     }
+
+    // relay with conversion: a sender payload not relayed as it is may be relayed
+    // into a receiver payload of another format that carries the same coded
+    // frames, if a codec plug-in converts it (amci_codec_ext_t::relay_conv_open;
+    // e.g. EVS AMR-WB IO <-> AMR-WB), instead of transcoding
+    for (auto const &other_remote_media : other_remote_sdp.media) {
+        if (other_remote_media.type != m.type)
+            continue; // TODO: use explicit stream index (as above)
+        for (const auto &sp : other_remote_media.payloads) {
+            if (sp.payload_type < DYNAMIC_PAYLOAD_TYPE_START || mask.get(static_cast<unsigned char>(sp.payload_type)) ||
+                sp.encoding_name == "telephone-event")
+                continue;
+            for (const auto &rp : m.payloads) {
+                // mono only: a=rtpmap channels (as the relay rule for equal formats)
+                if (std::max(sp.encoding_param, 1) != 1 || std::max(rp.encoding_param, 1) != 1)
+                    continue;
+                if (rp.payload_type < DYNAMIC_PAYLOAD_TYPE_START || rp.encoding_name == "telephone-event" ||
+                    (rp.clock_rate == sp.clock_rate && !strcasecmp(rp.encoding_name.c_str(), sp.encoding_name.c_str())))
+                    continue;
+                AmPlugIn  *plugin = AmPlugIn::instance();
+                const auto s_ext  = plugin->payloadCodecExt(sp.encoding_name, static_cast<unsigned int>(sp.clock_rate));
+                const auto r_ext  = plugin->payloadCodecExt(rp.encoding_name, static_cast<unsigned int>(rp.clock_rate));
+                string     s_fmtp = negotiated_fmtp(s_ext, *other_local_sdp, m.type, sp);
+                string     r_fmtp = negotiated_fmtp(r_ext, *this_local_sdp, m.type, rp);
+                auto       conv   = plugin->openRelayConverter(
+                    sp.encoding_name, static_cast<unsigned int>(sp.clock_rate), s_fmtp, rp.encoding_name,
+                    static_cast<unsigned int>(rp.clock_rate), r_fmtp, static_cast<unsigned char>(rp.payload_type));
+                if (!conv)
+                    continue;
+                mask.set(static_cast<unsigned char>(sp.payload_type));
+                map.set(static_cast<unsigned char>(rp.payload_type), static_cast<unsigned char>(sp.payload_type));
+                relay_converters[static_cast<unsigned char>(sp.payload_type)] = conv;
+                enable                                                        = true;
+                CLASS_DBG("relay payload %s/%d %d [%s] converted to %s/%d %d [%s]", sp.encoding_name.c_str(),
+                          sp.clock_rate, sp.payload_type, s_fmtp.c_str(), rp.encoding_name.c_str(), rp.clock_rate,
+                          rp.payload_type, r_fmtp.c_str());
+                break;
+            }
+        }
+        break;
+    }
+}
+
+void AmB2BSession::clearRelayConverters()
+{
+    relay_converters.clear();
+}
+
+void AmB2BSession::getRelayConverters(PayloadRelayConverters &conv)
+{
+    conv = relay_converters;
 }
 
 void AmB2BSession::onSessionChange(AmB2BSession *new_session)

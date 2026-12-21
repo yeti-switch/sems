@@ -1,0 +1,16 @@
+# An EVS codec library with the libevs3gpp C API (evs3gpp.h, API version 1):
+# the 3GPP EVS reference code (TS 26.443) built as a shared library, which
+# SEMS does not ship (doc/Readme.evs.txt). EVS3GPP_PREFIX points to its
+# installation prefix if it is not in a system path.
+#
+#   EVS3GPP_FOUND, EVS3GPP_INCLUDE_DIR, EVS3GPP_LIBRARIES
+
+FIND_PATH(EVS3GPP_INCLUDE_DIR evs3gpp.h HINTS ${EVS3GPP_PREFIX} ENV EVS3GPP_PREFIX PATH_SUFFIXES include include/evs3gpp)
+FIND_LIBRARY(EVS3GPP_LIBRARIES NAMES evs3gpp HINTS ${EVS3GPP_PREFIX} ENV EVS3GPP_PREFIX PATH_SUFFIXES lib lib64)
+
+IF(EVS3GPP_INCLUDE_DIR AND EVS3GPP_LIBRARIES)
+    SET(EVS3GPP_FOUND TRUE)
+ELSE()
+    SET(EVS3GPP_FOUND FALSE)
+ENDIF()
+MARK_AS_ADVANCED(EVS3GPP_INCLUDE_DIR EVS3GPP_LIBRARIES)
