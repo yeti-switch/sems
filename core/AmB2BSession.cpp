@@ -26,6 +26,8 @@
  */
 
 #include "AmB2BSession.h"
+#include "AmPlugIn.h"
+#include "amci/amci.h"
 #include "AmSessionContainer.h"
 #include "ampi/MonitoringAPI.h"
 #include "AmUtils.h"
@@ -1168,6 +1170,55 @@ void AmB2BSession::clearRtpReceiverRelay()
     }
 }
 
+/* The format parameters of a remote payload as its leg negotiated them: with
+ * the matching payload of the leg's local SDP, if there is one yet (the same
+ * payload type first, else the same encoding name and clock rate). */
+static string negotiated_fmtp(const amci_codec_ext_t *ext, const AmSdp &local_sdp, int media_type,
+                              const SdpPayload &remote_pl)
+{
+    for (const auto &lm : local_sdp.media) {
+        if (lm.type != media_type)
+            continue; // TODO: use explicit stream index (as computeRelayMask)
+        const SdpPayload *match = nullptr;
+        for (const auto &lp : lm.payloads) {
+            if (lp.clock_rate != remote_pl.clock_rate ||
+                strcasecmp(lp.encoding_name.c_str(), remote_pl.encoding_name.c_str()))
+                continue;
+            if (lp.payload_type == remote_pl.payload_type) {
+                match = &lp;
+                break;
+            }
+            if (!match)
+                match = &lp;
+        }
+        if (match)
+            return AmPlugIn::effectiveFmtp(ext, match->sdp_format_parameters, remote_pl.sdp_format_parameters);
+        break;
+    }
+    return remote_pl.sdp_format_parameters;
+}
+
+bool AmB2BSession::relayFmtpCompatible(const SdpPayload &sender, const SdpPayload &receiver,
+                                       const AmSdp *receiver_local, int media_type)
+{
+    const amci_codec_ext_t *ext =
+        AmPlugIn::instance()->payloadCodecExt(receiver.encoding_name, static_cast<unsigned int>(receiver.clock_rate));
+    if (!AMCI_CODEC_EXT_HAS(ext, fmtp_relay_compatible))
+        return true;
+
+    /* The sender is taken by the parameters it declared itself: it follows
+     * its own SDP, and a restriction only the other side's SDP has (e.g. a
+     * mode-set an answer added) is not trusted for relaying. The receiver is
+     * taken by what its leg negotiated (its remote and our local SDP). */
+    const string &s = sender.sdp_format_parameters;
+    string        r =
+        receiver_local ? negotiated_fmtp(ext, *receiver_local, media_type, receiver) : receiver.sdp_format_parameters;
+    bool ok = ext->fmtp_relay_compatible(s.c_str(), r.c_str()) != 0;
+    DBG("%s/%d: fmtp [%s] -> [%s] %s", receiver.encoding_name.c_str(), receiver.clock_rate, s.c_str(), r.c_str(),
+        ok ? "can be relayed" : "not compatible, transcoding");
+    return ok;
+}
+
 void AmB2BSession::computeRelayMask(const SdpMedia &m, bool &enable, PayloadMask &mask, PayloadRelayMap &map)
 {
     enable = false;
@@ -1176,6 +1227,8 @@ void AmB2BSession::computeRelayMask(const SdpMedia &m, bool &enable, PayloadMask
     map.clear();
 
     const AmSdp &other_remote_sdp = media_session->getRemoteSdp(!a_leg);
+    // our local SDP of this leg: the codec parameters as this leg's remote negotiated them
+    const AmSdp *this_local_sdp = &media_session->getLocalSdp(a_leg);
 
     DBG("m.payloads.size = %zd", m.payloads.size());
     DBG("other_remote_sdp.media.size = %zd", other_remote_sdp.media.size());
@@ -1201,7 +1254,8 @@ void AmB2BSession::computeRelayMask(const SdpMedia &m, bool &enable, PayloadMask
                     }
                 } else if (local_payload.clock_rate == other_remote_payload.clock_rate &&
                            0 == strcasecmp(local_payload.encoding_name.c_str(),
-                                           other_remote_payload.encoding_name.c_str()))
+                                           other_remote_payload.encoding_name.c_str()) &&
+                           relayFmtpCompatible(other_remote_payload, local_payload, this_local_sdp, m.type))
                 {
                     mask.set(static_cast<unsigned char>(other_remote_payload.payload_type));
                     if (other_remote_payload.payload_type != local_payload.payload_type) {
