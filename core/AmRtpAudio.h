@@ -103,6 +103,11 @@ class AmRtpAudio : public AmRtpStream, public AmAudio, public AmPLCBuffer {
     const struct amci_codec_ext_t *codec_ext = nullptr;
     void                           updateCodecExt();
 
+    /** rtp_stats.rtcp_app_seq, rtcp_app_cmr_seq and rtcp_rr_recv already given to the codec */
+    uint32_t rtcp_app_seen     = 0;
+    uint32_t rtcp_app_cmr_seen = 0;
+    uint32_t rtcp_rr_seen      = 0;
+
     unsigned long long last_check;
     bool               last_check_i;
     bool               send_int;

@@ -363,6 +363,60 @@ int AmRtpAudio::put(unsigned long long system_ts, unsigned char *buffer, int inp
 
     update_user_ts(system_ts);
 
+    // RTCP-APP requests from the peer (3GPP TS 26.114 10.2.1)
+    if (AMCI_CODEC_EXT_HAS(codec_ext, rtcp_app_received)) {
+        unsigned char data[RTCP_APP_MAX_REQUESTS];
+        unsigned int  len = 0;
+        {
+            AmLock l(rtp_stats);
+            if (rtp_stats.rtcp_app_seq != rtcp_app_seen) {
+                len = rtp_stats.rtcp_app_len;
+                memcpy(data, rtp_stats.rtcp_app_data, len);
+                rtcp_app_seen = rtp_stats.rtcp_app_seq;
+            }
+        }
+        if (len)
+            codec_ext->rtcp_app_received(fmt->getHCodec(), data, len);
+    } else if (AMCI_CODEC_EXT_HAS(codec_ext, rtcp_app_cmr)) {
+        // only the codec mode request (10.2.1.5)
+        int cmr = -1;
+        {
+            AmLock l(rtp_stats);
+            if (rtp_stats.rtcp_app_cmr_seq != rtcp_app_cmr_seen) {
+                cmr               = rtp_stats.rtcp_app_cmr;
+                rtcp_app_cmr_seen = rtp_stats.rtcp_app_cmr_seq;
+            }
+        }
+        if (cmr >= 0)
+            codec_ext->rtcp_app_cmr(fmt->getHCodec(), cmr);
+    }
+
+    // RTCP-APP requests of the codec
+    if (AMCI_CODEC_EXT_HAS(codec_ext, rtcp_app_request)) {
+        unsigned char req[RTCP_APP_MAX_REQUESTS];
+        unsigned int  n = codec_ext->rtcp_app_request(fmt->getHCodec(), req, sizeof(req));
+        if (n && n <= sizeof(req))
+            queueRtcpApp(req, n);
+    }
+
+    // the peer's report on what we send
+    if (AMCI_CODEC_EXT_HAS(codec_ext, rtcp_report)) {
+        bool         report = false;
+        unsigned int lost = 0, jitter = 0, rtt = 0;
+        {
+            AmLock l(rtp_stats);
+            if (rtp_stats.rtcp_rr_recv != rtcp_rr_seen) {
+                report       = true;
+                lost         = rtp_stats.rtcp_remote_fraction_lost;
+                jitter       = rtp_stats.rtcp_remote_jitter_last;
+                rtt          = rtp_stats.rtcp_rtt_last;
+                rtcp_rr_seen = rtp_stats.rtcp_rr_recv;
+            }
+        }
+        if (report)
+            codec_ext->rtcp_report(fmt->getHCodec(), lost, jitter, rtt);
+    }
+
     // codecs with DTX mark the first packet of a talk spurt (RFC 3551 4.1)
     bool marker = AMCI_CODEC_EXT_HAS(codec_ext, marker) && codec_ext->marker(fmt->getHCodec());
 
@@ -557,6 +611,9 @@ void AmRtpAudio::updateCodecExt()
         max_ms = codec_ext->plc_max_ms;
     if (playout_buffer.get())
         playout_buffer->setPlcMaxMs(max_ms);
+    // the RTCP-APP requests the remote accepts (a=3gpp_mtsi_app_adapt), none without RTCP
+    if (AMCI_CODEC_EXT_HAS(codec_ext, rtcp_app_peer) && fmt.get() && fmt->getHCodec())
+        codec_ext->rtcp_app_peer(fmt->getHCodec(), rtcp_off ? nullptr : remote_app_adapt.c_str());
 }
 
 unsigned int AmRtpAudio::conceal_loss(unsigned int ts_diff, unsigned char *buffer)
