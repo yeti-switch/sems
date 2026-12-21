@@ -33,6 +33,7 @@
 #include "AmUtils.h"
 #include "sip/hash.h"
 
+#include <algorithm>
 #include <assert.h>
 
 // helpers
@@ -1201,6 +1202,14 @@ static string negotiated_fmtp(const amci_codec_ext_t *ext, const AmSdp &local_sd
 bool AmB2BSession::relayFmtpCompatible(const SdpPayload &sender, const SdpPayload &receiver,
                                        const AmSdp *receiver_local, int media_type)
 {
+    // a different number of channels (a=rtpmap encoding parameters, none = 1)
+    // is a different stream format for every codec
+    if (std::max(sender.encoding_param, 1) != std::max(receiver.encoding_param, 1)) {
+        DBG("%s/%d: %d -> %d channels, transcoding", receiver.encoding_name.c_str(), receiver.clock_rate,
+            std::max(sender.encoding_param, 1), std::max(receiver.encoding_param, 1));
+        return false;
+    }
+
     const amci_codec_ext_t *ext =
         AmPlugIn::instance()->payloadCodecExt(receiver.encoding_name, static_cast<unsigned int>(receiver.clock_rate));
     if (!AMCI_CODEC_EXT_HAS(ext, fmtp_relay_compatible))
