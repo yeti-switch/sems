@@ -372,41 +372,66 @@ AmRtpStream::InitResult AmRtpStream::init(const AmSdp &local, const AmSdp &remot
             payloads.erase(p_it, payloads.end());
 
         // second pass on remote SDP - initialize payload IDs used by remote (remote_pt)
-        sdp_it = remote_media.payloads.begin();
-        while (sdp_it != remote_media.payloads.end()) {
+        //
+        // A remote payload with the same payload type and name as a local one
+        // is matched to it first (an answer keeps the offer's payload types,
+        // RFC 3264 6.1): an offer may carry several payload types of one codec
+        // with different parameters (e.g. AMR with and without octet-align or
+        // crc), and the codec must get the one that was answered. The others
+        // are matched by name, as before.
+        bool isAllowTransport = (local_media.transport == TP_RTPAVP || local_media.transport == TP_UDPTLSRTPSAVP ||
+                                 local_media.transport == TP_RTPSAVP);
+        for (int pass = 0; pass < 2; pass++) {
+            for (sdp_it = remote_media.payloads.begin(); sdp_it != remote_media.payloads.end(); ++sdp_it) {
+                PayloadMappingTable::iterator pmt_it = pl_map.end();
+                if (sdp_it->encoding_name.empty() || (isAllowTransport && sdp_it->payload_type < 20)) {
+                    // must be a static payload
+                    if (pass == 1)
+                        pmt_it = pl_map.find(sdp_it->payload_type);
+                } else {
+                    for (p_it = payloads.begin(); p_it != payloads.end(); ++p_it) {
+                        if (!strcasecmp(p_it->name.c_str(), sdp_it->encoding_name.c_str()) &&
+                            (p_it->advertised_clock_rate == (unsigned int)sdp_it->clock_rate) &&
+                            (pass == 1 || p_it->pt == sdp_it->payload_type))
+                        {
+                            pmt_it = pl_map.find(p_it->pt);
+                            break;
+                        }
+                    }
+                }
 
-            // TODO: match not only on encoding name
-            //       but also on parameters, if necessary
-            //       Some codecs define multiple payloads
-            //       with different encoding parameters
-            PayloadMappingTable::iterator pmt_it = pl_map.end();
-            bool isAllowTransport = (local_media.transport == TP_RTPAVP || local_media.transport == TP_UDPTLSRTPSAVP ||
-                                     local_media.transport == TP_RTPSAVP);
-            if (sdp_it->encoding_name.empty() || (isAllowTransport && sdp_it->payload_type < 20)) {
-                // must be a static payload
-                pmt_it = pl_map.find(sdp_it->payload_type);
-            } else {
-                for (p_it = payloads.begin(); p_it != payloads.end(); ++p_it) {
-                    if (!strcasecmp(p_it->name.c_str(), sdp_it->encoding_name.c_str()) &&
-                        (p_it->advertised_clock_rate == (unsigned int)sdp_it->clock_rate))
-                    {
-                        pmt_it = pl_map.find(p_it->pt);
-                        break;
+                // initialize remote_pt if not already there
+                if (pmt_it == pl_map.end() || pmt_it->second.remote_pt >= 0)
+                    continue;
+                pmt_it->second.remote_pt = sdp_it->payload_type;
+
+                // the format parameters the codec works with: the remote's,
+                // unless the codec combines them with ours (fmtp_effective)
+                Payload                &pl  = payloads[pmt_it->second.index];
+                const amci_codec_ext_t *ext = AmPlugIn::instance()->codecExt(pl.codec_id);
+                pl.format_parameters =
+                    AmPlugIn::effectiveFmtp(ext, pl.format_parameters, sdp_it->sdp_format_parameters);
+
+                // codecs with the extension table also get the number of
+                // channels (a=rtpmap) and the remote's a=maxptime
+                if (ext) {
+                    auto add = [&pl](const string &param) {
+                        if (!pl.format_parameters.empty())
+                            pl.format_parameters += "; ";
+                        pl.format_parameters += param;
+                    };
+                    if (sdp_it->encoding_param > 1)
+                        add("channels=" + std::to_string(sdp_it->encoding_param));
+                    for (const auto &a : remote_media.attributes) {
+                        if (a.attribute == "maxptime" && !a.value.empty()) {
+                            if (pl.format_parameters.find("maxptime") == string::npos)
+                                add("maxptime=" + a.value);
+                            break;
+                        }
                     }
                 }
             }
-
-            // TODO: remove following code once proper
-            //       payload matching is implemented
-            //
-            // initialize remote_pt if not already there
-            if (pmt_it != pl_map.end() && (pmt_it->second.remote_pt < 0)) {
-                pmt_it->second.remote_pt = sdp_it->payload_type;
-                if (!sdp_it->sdp_format_parameters.empty())
-                    payloads[pmt_it->second.index].format_parameters = sdp_it->sdp_format_parameters;
-            }
-            ++sdp_it;
-        } // while(sdp_it != remote_media.payloads.end())
+        }
 
         // set remote address - media c-line having precedence over session c-line
         if (remote.conn.address.empty() && remote_media.conn.address.empty()) {
@@ -547,6 +572,17 @@ AmRtpStream::InitResult AmRtpStream::init(const AmSdp &local, const AmSdp &remot
 
     if (!timerisset(&rtp_stats.start))
         gettimeofday(&rtp_stats.start, nullptr);
+
+    /* RFC 3556, 3GPP TS 26.114 7.3.1: b=RS:0 and b=RR:0 turn RTCP off;
+       TS 26.114 10.2.3: the RTCP-APP requests the remote accepts */
+    rtcp_off = remote_media.getBandwidth("RS") == 0 && remote_media.getBandwidth("RR") == 0;
+    remote_app_adapt.clear();
+    for (const auto &a : remote_media.attributes) {
+        if (a.attribute == "3gpp_mtsi_app_adapt") {
+            remote_app_adapt = a.value;
+            break;
+        }
+    }
 
     rtcp_reports.init(l_ssrc, local_media.cname);
 
@@ -847,7 +883,7 @@ unsigned int AmRtpStream::get_adjusted_ts(unsigned int ts)
     return adjusted_ts;
 }
 
-int AmRtpStream::send(unsigned int user_ts, unsigned char *buffer, unsigned int size)
+int AmRtpStream::send(unsigned int user_ts, unsigned char *buffer, unsigned int size, bool marker, unsigned int ts_back)
 {
     if ((mute) || (!sending))
         return 0;
@@ -872,7 +908,7 @@ int AmRtpStream::send(unsigned int user_ts, unsigned char *buffer, unsigned int 
 
     last_not_supported_tx_payload = -1;
 
-    int ret = compile_and_send(it->second.remote_pt, false, user_ts, buffer, size);
+    int ret = compile_and_send(it->second.remote_pt, marker, user_ts - ts_back, buffer, size);
 
     if (ret < 0 && session)
         session->postEvent(new AmRtpSendingErrorEvent());
@@ -937,21 +973,117 @@ void AmRtpStream::relay(AmRtpPacket *p)
         }
         add_if_no_exist(outgoing_relayed_payloads, p->payload);
         outgoing_bytes += p->getBufferSize();
+        last_relay_out_ms.store(
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+                .count(),
+            std::memory_order_relaxed);
     }
 }
 
 void AmRtpStream::processRtcpTimers(unsigned long long system_ts, unsigned int user_ts)
 {
+    if (rtcp_off)
+        return;
+
     unsigned long long scaled_ts = system_ts / WALLCLOCK_RATE;
 
     if (!last_send_rtcp_report_ts) {
         last_send_rtcp_report_ts = scaled_ts;
+        last_rtcp_send_system_ts = system_ts;
     } else {
-        if ((scaled_ts - last_send_rtcp_report_ts) > RTCP_REPORT_SEND_INTERVAL_SECONDS) {
+        if ((scaled_ts - last_send_rtcp_report_ts) > RTCP_REPORT_SEND_INTERVAL_SECONDS ||
+            // RTCP-APP requests: early, but not within 1 s of the last RTCP packet
+            (rtcp_app_out_len.load(std::memory_order_relaxed) &&
+             system_ts - last_rtcp_send_system_ts >= WALLCLOCK_RATE))
+        {
             last_send_rtcp_report_ts = scaled_ts;
+            last_rtcp_send_system_ts = system_ts;
             rtcp_send_report(user_ts);
         }
     }
+}
+
+unsigned int AmRtpStream::filterRtcpAppRequests(const unsigned char *in, unsigned int len, const string &names,
+                                                unsigned char *out)
+{
+    // TS 26.114 10.2.1 request IDs and the names of 10.2.3
+    static const char *const id_names[] = { nullptr,
+                                            "RedReq",
+                                            "FrameAggReq",
+                                            "AmrCmr",
+                                            "EvsRateReq",
+                                            "EvsBandwidthReq",
+                                            "EvsParRedReq",
+                                            "EvsIoModeReq",
+                                            "EvsPrimaryModeReq",
+                                            "IvasCodedFrameReq",
+                                            "IvasImmersiveBitRateReq" };
+    std::vector<string>      accepted;
+    for (auto &n : explode(names, ","))
+        accepted.push_back(trim(n, " \t"));
+
+    unsigned int o = 0;
+    for (unsigned int i = 0; i < len;) {
+        unsigned int id = in[i] >> 4;
+        if (id > 10)
+            break; // unknown length
+        unsigned int n = (id == 1 || id == 7) ? 2 : 1;
+        if (i + n > len)
+            break;
+        if (id != 0 && std::find(accepted.begin(), accepted.end(), id_names[id]) != accepted.end() &&
+            o + n <= RTCP_APP_MAX_REQUESTS)
+        {
+            memcpy(out + o, in + i, n);
+            o += n;
+        }
+        i += n;
+    }
+    return o;
+}
+
+void AmRtpStream::queueRtcpApp(const unsigned char *requests, unsigned int len, bool only_accepted)
+{
+    unsigned char buf[RTCP_APP_MAX_REQUESTS];
+    if (only_accepted) {
+        len      = filterRtcpAppRequests(requests, len, remote_app_adapt, buf);
+        requests = buf;
+    }
+    if (!len || rtcp_off)
+        return;
+
+    AmLock       l(rtcp_app_mut);
+    unsigned int have = rtcp_app_out_len.load();
+    if (have + len > RTCP_APP_MAX_REQUESTS)
+        have = 0; // the newer requests win
+    if (len > RTCP_APP_MAX_REQUESTS)
+        len = RTCP_APP_MAX_REQUESTS;
+    memcpy(rtcp_app_out + have, requests, len);
+    rtcp_app_out_len.store(have + len);
+}
+
+void AmRtpStream::onRtcpAppReceived()
+{
+    unsigned char data[RTCP_APP_MAX_REQUESTS];
+    unsigned int  len;
+    {
+        AmLock l(rtp_stats);
+        if (rtp_stats.rtcp_app_seq == rtcp_app_fwd_seen)
+            return;
+        rtcp_app_fwd_seen = rtp_stats.rtcp_app_seq;
+        len               = rtp_stats.rtcp_app_len;
+        memcpy(data, rtp_stats.rtcp_app_data, len);
+    }
+
+    // the requests are for whoever encodes what this stream sends: the other
+    // leg's endpoint while its RTP is relayed through here
+    long long now =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    if (!relay_enabled || !relay_stream || now - last_relay_out_ms.load(std::memory_order_relaxed) > 2000)
+        return;
+
+    CLASS_DBG("relaying %u octets of RTCP-APP requests", len);
+    relay_stream->queueRtcpApp(data, len, true);
 }
 
 void AmRtpStream::rtcp_send_report(unsigned int user_ts)
@@ -991,6 +1123,31 @@ void AmRtpStream::rtcp_send_report(unsigned int user_ts)
     }
 
     rtp_stats.unlock();
+
+    // RTCP-APP requests (TS 26.114 10.2.1): an APP packet after the SDES,
+    // subtype 0, name "3GM7", the requests zero-padded to 32 bits
+    unsigned char compound[sizeof(RtcpSenderReportDataFull) + 12 + RTCP_APP_MAX_REQUESTS + 4];
+    if (rtcp_app_out_len.load()) {
+        AmLock       l(rtcp_app_mut);
+        unsigned int n = rtcp_app_out_len.load();
+        if (n && len + 12 + ((n + 3) & ~3u) <= sizeof(compound)) {
+            unsigned int dlen = (n + 3) & ~3u;
+            memcpy(compound, buf, len);
+            unsigned char *a = compound + len;
+            a[0]             = 0x80; // V=2, P=0, subtype 0
+            a[1]             = RtcpCommonHeader::RTCP_APP;
+            uint16_t words   = htons(static_cast<uint16_t>((12 + dlen) / 4 - 1));
+            memcpy(a + 2, &words, 2);
+            uint32_t ssrc = htonl(l_ssrc);
+            memcpy(a + 4, &ssrc, 4);
+            memcpy(a + 8, "3GM7", 4);
+            memset(a + 12, 0, dlen);
+            memcpy(a + 12, rtcp_app_out, n);
+            buf = compound;
+            len += 12 + dlen;
+        }
+        rtcp_app_out_len.store(0);
+    }
 
     AmRtpPacket rp;
     rp.compile_raw((unsigned char *)buf, len);

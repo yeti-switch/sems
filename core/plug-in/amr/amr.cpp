@@ -1,411 +1,397 @@
+/*
+ * amr.cpp
+ *
+ * AMR (RFC 4867, 3GPP TS 26.071 / 26.090) and AMR-WB (TS 26.171 / 26.190)
+ * codec plug-in: the amci glue and the codec extension table between SEMS
+ * and AmrCodec / AmrFmtp.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
 #include "amci/amci.h"
 #include "amci/codecs.h"
+#include "AmLcConfig.h"
 #include "log.h"
 
-#include <stdio.h>
-#include <opencore-amrnb/interf_enc.h>
-#include <opencore-amrnb/interf_dec.h>
-#include <vo-amrwbenc/enc_if.h>
-#include <opencore-amrwb/dec_if.h>
+#include "AmrCodec.h"
+#include "AmrConfig.h"
+#include "AmrFrameTypes.h"
 
-#include <stdlib.h>
-#include <string.h>
-#include <strings.h>
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <string>
 
-/* speech bits by frame type: 3GPP TS 26.101 (AMR), TS 26.201 (AMR-WB); -1: not supported */
-static const int amr_bits[16]   = { 95, 103, 118, 134, 148, 159, 204, 244, 39, -1, -1, -1, -1, -1, -1, 0 };
-static const int amrwb_bits[16] = { 132, 177, 253, 285, 317, 365, 397, 461, 477, 40, -1, -1, -1, -1, 0, 0 };
+using amr::AmrBand;
+using amr::AmrCodec;
+using amr::AmrFmtp;
+using amr::samples_per_frame;
 
-typedef enum {
-    AMR_OPT_OCTET_ALIGN          = (1 << 0),
-    AMR_OPT_CRC                  = (1 << 1),
-    AMR_OPT_MODE_CHANGE_NEIGHBOR = (1 << 2),
-    AMR_OPT_ROBUST_SORTING       = (1 << 3),
-    AMR_OPT_INTERLEAVING         = (1 << 4)
-} amr_flag_t;
-
-typedef enum {
-    GENERIC_PARAMETER_AMR_MAXAL_SDUFRAMES = 0,
-    GENERIC_PARAMETER_AMR_BITRATE,
-    GENERIC_PARAMETER_AMR_GSMAMRCOMFORTNOISE,
-    GENERIC_PARAMETER_AMR_GSMEFRCOMFORTNOISE,
-    GENERIC_PARAMETER_AMR_IS_641COMFORTNOISE,
-    GENERIC_PARAMETER_AMR_PDCEFRCOMFORTNOISE
-} amr_param_t;
-
-typedef enum {
-    AMR_BITRATE_475 = 0,
-    AMR_BITRATE_515,
-    AMR_BITRATE_590,
-    AMR_BITRATE_670,
-    AMR_BITRATE_740,
-    AMR_BITRATE_795,
-    AMR_BITRATE_1020,
-    AMR_BITRATE_1220
-} amr_bitrate_t;
-
-typedef enum { AMR_DTX_DISABLED = 0, AMR_DTX_ENABLED } amr_dtx_t;
-
-static int pcm16_2_amr(unsigned char *out_buf, unsigned char *in_buf, unsigned int size, unsigned int channels,
-                       unsigned int rate, long h_codec);
-static int pcm16_2_amrwb(unsigned char *out_buf, unsigned char *in_buf, unsigned int size, unsigned int channels,
-                         unsigned int rate, long h_codec);
-
-static int amr_2_pcm16(unsigned char *out_buf, unsigned char *in_buf, unsigned int size, unsigned int channels,
-                       unsigned int rate, long h_codec);
-static int amrwb_2_pcm16(unsigned char *out_buf, unsigned char *in_buf, unsigned int size, unsigned int channels,
-                         unsigned int rate, long h_codec);
-
-
-static long amr_create(const char *format_parameters, amci_codec_fmt_info_t *format_description);
-static long amrwb_create(const char *format_parameters, amci_codec_fmt_info_t *format_description);
-static void amr_destroy(long h_codec);
-static void amrwb_destroy(long h_codec);
-
+static int          pcm16_2_amr(unsigned char *, unsigned char *, unsigned int, unsigned int, unsigned int, long);
+static int          amr_2_pcm16(unsigned char *, unsigned char *, unsigned int, unsigned int, unsigned int, long);
+static int          amr_plc(unsigned char *, unsigned int, unsigned int, unsigned int, long);
+static long         amr_create(const char *, amci_codec_fmt_info_t *);
+static long         amrwb_create(const char *, amci_codec_fmt_info_t *);
+static void         amr_destroy(long);
 static unsigned int amr_bytes2samples(long, unsigned int);
 static unsigned int amr_samples2bytes(long, unsigned int);
-// static unsigned int amr_frames2samples(long, unsigned char *,unsigned int);
-
 static unsigned int amrwb_bytes2samples(long, unsigned int);
 static unsigned int amrwb_samples2bytes(long, unsigned int);
-// static unsigned int amrwb_frames2samples(long, unsigned char *,unsigned int);
-
+static unsigned int amr_frames2samples(long, unsigned char *, unsigned int);
+static int          amr_module_load();
 
 #define AMR_PAYLOAD_ID   118
 #define AMRWB_PAYLOAD_ID 119
 
-#define AMR_BYTES_PER_FRAME   10
-#define AMR_SAMPLES_PER_FRAME 160
-
-#define AMRWB_BYTES_PER_FRAME   10
-#define AMRWB_SAMPLES_PER_FRAME 320
-
-#define AMRWB_DEFAULT_MODE 7 /* 23.05 kbit/s */
-#define AMRWB_MAX_MODE     8
-
-#define AMR_FT_NO_DATA    15
-#define AMR_MAX_FRAMES    12 /* maxptime 240 ms */
-#define AMR_MAX_FRAME_LEN 62 /* header + AMR-WB 23.85 kbit/s */
-
-#define OCTET_ALIGN(pos) (((pos) + 7) & ~7u)
-
-#ifndef TEST
-
-BEGIN_EXPORTS("amr", AMCI_NO_MODULEINIT, AMCI_NO_MODULEDESTROY)
-
+/* channels 0 (any): the codec gets the number from a=rtpmap ("channels=<n>"
+ * in its format parameters, see amci_codec_ext_t) */
+BEGIN_EXPORTS("amr", amr_module_load, AMCI_NO_MODULEDESTROY)
 BEGIN_CODECS
-CODEC /*_VARIABLE_FRAMES*/ (CODEC_AMR, pcm16_2_amr, amr_2_pcm16, AMCI_NO_CODEC_PLC, (amci_codec_init_t)amr_create,
-                            (amci_codec_destroy_t)amr_destroy, amr_bytes2samples,
-                            amr_samples2bytes //, amr_frames2samples
-                            ) CODEC
-    /*_VARIABLE_FRAMES*/ (CODEC_AMRWB, pcm16_2_amrwb, amrwb_2_pcm16, AMCI_NO_CODEC_PLC, (amci_codec_init_t)amrwb_create,
-                          (amci_codec_destroy_t)amrwb_destroy, amrwb_bytes2samples,
-                          amrwb_samples2bytes //, amrwb_frames2samples
-                          ) END_CODECS
+CODEC_VARIABLE_FRAMES(CODEC_AMR, pcm16_2_amr, amr_2_pcm16, amr_plc, reinterpret_cast<amci_codec_init_t>(amr_create),
+                      reinterpret_cast<amci_codec_destroy_t>(amr_destroy), amr_bytes2samples, amr_samples2bytes,
+                      amr_frames2samples)
+CODEC_VARIABLE_FRAMES(CODEC_AMRWB, pcm16_2_amr, amr_2_pcm16, amr_plc, reinterpret_cast<amci_codec_init_t>(amrwb_create),
+                      reinterpret_cast<amci_codec_destroy_t>(amr_destroy), amrwb_bytes2samples, amrwb_samples2bytes,
+                      amr_frames2samples)
+END_CODECS
+BEGIN_PAYLOADS
+PAYLOAD(AMR_PAYLOAD_ID, "AMR", 8000, 8000, 0, CODEC_AMR, AMCI_PT_AUDIO_FRAME)
+PAYLOAD(AMRWB_PAYLOAD_ID, "AMR-WB", 16000, 16000, 0, CODEC_AMRWB, AMCI_PT_AUDIO_FRAME)
+END_PAYLOADS
+BEGIN_FILE_FORMATS
+END_FILE_FORMATS
+END_EXPORTS
 
-    BEGIN_PAYLOADS PAYLOAD(AMR_PAYLOAD_ID, "AMR", 8000, 8000, 1, CODEC_AMR, AMCI_PT_AUDIO_FRAME)
-        PAYLOAD(AMRWB_PAYLOAD_ID, "AMR-WB", 16000, 16000, 1, CODEC_AMRWB, AMCI_PT_AUDIO_FRAME) END_PAYLOADS
+/* ---------------------------------------------------------------- config */
 
-    BEGIN_FILE_FORMATS END_FILE_FORMATS
+static amr::AmrPluginConfig g_cfg;
 
-    END_EXPORTS
-
-#endif
-
-    typedef struct amr_codec {
-    void *encoder;
-    void *decoder;
-    int   octet_align;
-    int   enc_mode;
-} amr_codec_t;
-
-/* copy nbits from bit offset spos of src to bit offset dpos of dst, MSB first */
-static void copy_bits(unsigned char *dst, unsigned dpos, const unsigned char *src, unsigned spos, unsigned nbits)
+static int amr_module_load()
 {
-    for (; nbits; nbits--, dpos++, spos++) {
-        unsigned char mask = 0x80 >> (dpos & 7);
-        if (src[spos >> 3] & (0x80 >> (spos & 7)))
-            dst[dpos >> 3] |= mask;
-        else
-            dst[dpos >> 3] &= ~mask;
+    std::string section;
+    auto        it = AmConfig.module_config.find(MOD_NAME);
+    if (it != AmConfig.module_config.end())
+        section = it->second;
+
+    std::string err;
+    if (!amr::parse_plugin_config(section, g_cfg, err)) {
+        ERROR("module %s: %s", MOD_NAME, err.c_str());
+        return -1;
     }
+    const auto &c = g_cfg.codec;
+    INFO("amr: dtx=%d initial_codec_mode=%d cmr=%s framing_fallback=%u dc_block=%d/%d rtcp_app=%d redundancy=%d "
+         "max_red=%u",
+         c.dtx, c.adapt.icm,
+         c.adapt.policy == amr::AmrCmrPolicy::Fixed        ? "off"
+         : c.adapt.policy == amr::AmrCmrPolicy::Aggressive ? "aggressive"
+                                                           : "conservative",
+         c.framing_fallback, c.nb_dc_block, c.wb_dc_block, c.rtcp_app, c.redundancy, c.max_red);
+    return 0;
 }
 
-/* value of the fmtp parameter or NULL */
-static const char *fmtp_param(const char *fmtp, const char *name)
+/* ------------------------------------------------------- init / destroy */
+
+static const char *band_name(AmrBand band)
 {
-    size_t len = strlen(name);
-
-    while (fmtp && *fmtp) {
-        while (*fmtp == ' ' || *fmtp == ';')
-            fmtp++;
-        if (!strncasecmp(fmtp, name, len) && fmtp[len] == '=')
-            return fmtp + len + 1;
-        fmtp = strchr(fmtp, ';');
-    }
-
-    return NULL;
+    return band == AmrBand::NB ? "AMR" : "AMR-WB";
 }
 
-static void amr_parse_fmtp(struct amr_codec *codec, const char *fmtp, int max_mode)
+static long create(AmrBand band, const char *fmtp, amci_codec_fmt_info_t *desc)
 {
-    const char *v;
-
-    /* RFC 4867: bandwidth-efficient unless octet-align=1 */
-    v                  = fmtp_param(fmtp, "octet-align");
-    codec->octet_align = v && atoi(v) == 1;
-
-    /* restricted mode-set: encode with the highest allowed mode */
-    if ((v = fmtp_param(fmtp, "mode-set"))) {
-        int best = -1;
-        while (*v >= '0' && *v <= '9') {
-            char *end;
-            int   mode = (int)strtol(v, &end, 10);
-            if (mode <= max_mode && mode > best)
-                best = mode;
-            v = (*end == ',') ? end + 1 : end;
-        }
-        if (best >= 0)
-            codec->enc_mode = best;
-    }
-}
-
-/* a packet carries whole 20 ms frames */
-static void amr_fix_frame_length(amci_codec_fmt_info_t *format_description, int frame_samples)
-{
-    int nframes = format_description[0].value / 20;
-
-    if (nframes < 1)
-        nframes = 1;
-    if (nframes > AMR_MAX_FRAMES)
-        nframes = AMR_MAX_FRAMES;
-
-    format_description[0].value = nframes * 20;
-    format_description[1].value = nframes * frame_samples;
-}
-
-long amr_create(const char *format_parameters, amci_codec_fmt_info_t *format_description)
-{
-    struct amr_codec *codec;
-
-    DBG("amr_create: AMR format parameters: [%s], format description: [id=%d, val=%d]\n", format_parameters,
-        format_description->id, format_description->value);
-
-    codec = (struct amr_codec *)malloc(sizeof(struct amr_codec));
-    if (!codec) {
-        ERROR("amr.c: could not create handle array\n");
+    AmrCodec *c = AmrCodec::create(band, fmtp, g_cfg.codec);
+    if (!c) {
+        ERROR("amr: %s codec state allocation failed", band_name(band));
         return 0;
     }
+    if (!c->supported())
+        WARN("amr: %s fmtp [%s]: crc, robust-sorting, interleaving or more than 6 channels are not supported; "
+             "this stream is neither encoded nor decoded",
+             band_name(band), fmtp ? fmtp : "");
 
-    codec->enc_mode = MR122;
-    amr_parse_fmtp(codec, format_parameters, MR122);
-    amr_fix_frame_length(format_description, AMR_SAMPLES_PER_FRAME);
+    /* frames per packet: SEMS gives the packet time (ptime) in ms */
+    unsigned spf  = static_cast<unsigned>(samples_per_frame(band));
+    unsigned want = 20;
+    for (int i = 0; desc && desc[i].id; ++i)
+        if (desc[i].id == AMCI_FMT_FRAME_LENGTH && desc[i].value > 0)
+            want = static_cast<unsigned>(desc[i].value);
+    unsigned nframes = std::max(1u, std::min(want / 20, c->max_frames_per_packet()));
+    for (int i = 0; desc && desc[i].id; ++i) {
+        if (desc[i].id == AMCI_FMT_FRAME_LENGTH)
+            desc[i].value = static_cast<int>(nframes * 20);
+        else if (desc[i].id == AMCI_FMT_FRAME_SIZE)
+            desc[i].value = static_cast<int>(nframes * spf);
+    }
 
-    codec->encoder = Encoder_Interface_init(0 /*codec->dtx_mode*/);
-    codec->decoder = Decoder_Interface_init();
-
-    return (long)codec;
+    DBG("amr: %s fmtp [%s]: %s, modes 0x%03x, encoder mode %u, %u frame(s) per packet, %u channel(s), dtx %d",
+        band_name(band), fmtp ? fmtp : "", c->octet_aligned() ? "octet-aligned" : "bandwidth-efficient",
+        c->negotiated_fmtp().modes(band), c->encoder_mode(), nframes, c->channels(), c->dtx_enabled());
+    return reinterpret_cast<long>(c);
 }
 
-
-long amrwb_create(const char *format_parameters, amci_codec_fmt_info_t *format_description)
+static long amr_create(const char *fmtp, amci_codec_fmt_info_t *desc)
 {
-    struct amr_codec *codec;
+    return create(AmrBand::NB, fmtp, desc);
+}
 
-    DBG("amr_create: AMR format parameters: [%s], format description: [id=%d, val=%d]\n", format_parameters,
-        format_description->id, format_description->value);
+static long amrwb_create(const char *fmtp, amci_codec_fmt_info_t *desc)
+{
+    return create(AmrBand::WB, fmtp, desc);
+}
 
-    codec = (struct amr_codec *)malloc(sizeof(struct amr_codec));
-    if (!codec) {
-        ERROR("amr.c: could not create handle array\n");
+static inline AmrCodec *codec(long h)
+{
+    return (h && h != -1) ? reinterpret_cast<AmrCodec *>(h) : nullptr;
+}
+
+static void amr_destroy(long h)
+{
+    AmrCodec *c = codec(h);
+    if (!c)
+        return;
+    if (c->framing_switches() || c->discarded_packets() || c->redundant_frames() || c->redundant_frames_sent())
+        DBG("amr: %s: %llu switch(es) to the peer's framing, %llu packet(s) discarded, %llu redundant frame(s) "
+            "received, %llu sent",
+            band_name(c->band()), (unsigned long long)c->framing_switches(), (unsigned long long)c->discarded_packets(),
+            (unsigned long long)c->redundant_frames(), (unsigned long long)c->redundant_frames_sent());
+    delete c;
+}
+
+/* ------------------------------------------------------------ media path */
+
+static int pcm16_2_amr(unsigned char *out, unsigned char *in, unsigned int size, unsigned int, unsigned int, long h)
+{
+    AmrCodec *c = codec(h);
+    if (!c)
+        return -1;
+    unsigned fbytes = static_cast<unsigned>(samples_per_frame(c->band()) * 2);
+    unsigned n      = size / fbytes;
+    if (!n)
+        return -1;
+    return c->encode_frames(out, AUDIO_BUFFER_SIZE, reinterpret_cast<const int16_t *>(in), n);
+}
+
+static int amr_2_pcm16(unsigned char *out, unsigned char *in, unsigned int size, unsigned int, unsigned int, long h)
+{
+    AmrCodec *c = codec(h);
+    if (!c)
+        return -1;
+    bool oa = c->octet_aligned();
+    int  r  = c->decode(reinterpret_cast<int16_t *>(out), AUDIO_BUFFER_SIZE, in, size);
+    if (c->octet_aligned() != oa)
+        INFO("amr: %s peer sends %s payloads although %s was negotiated; following it both ways", band_name(c->band()),
+             c->octet_aligned() ? "octet-aligned" : "bandwidth-efficient",
+             oa ? "octet-aligned" : "bandwidth-efficient");
+    return r;
+}
+
+static int amr_plc(unsigned char *out, unsigned int size, unsigned int, unsigned int, long h)
+{
+    AmrCodec *c = codec(h);
+    if (!c)
+        return -1;
+    unsigned fbytes = static_cast<unsigned>(samples_per_frame(c->band()) * 2);
+    if (size < fbytes) {
+        int16_t tmp[320];
+        c->conceal(tmp, sizeof(tmp), fbytes);
+        std::memcpy(out, tmp, size);
+        return static_cast<int>(size);
+    }
+    return c->conceal(reinterpret_cast<int16_t *>(out), size, size);
+}
+
+/* bytes <-> samples: estimates for SEMS's generic paths (one 12.2 / 23.85
+ * frame); decoding sizes its buffer with frames2samples() */
+static unsigned int amr_bytes2samples(long, unsigned int n)
+{
+    return (160u * n) / 32u;
+}
+
+static unsigned int amr_samples2bytes(long, unsigned int n)
+{
+    return (32u * n) / 160u;
+}
+
+static unsigned int amrwb_bytes2samples(long, unsigned int n)
+{
+    return (320u * n) / 61u;
+}
+
+static unsigned int amrwb_samples2bytes(long, unsigned int n)
+{
+    return (61u * n) / 320u;
+}
+
+static unsigned int amr_frames2samples(long h, unsigned char *in, unsigned int size)
+{
+    AmrCodec *c = codec(h);
+    if (!c || !in || !size)
         return 0;
-    }
-
-    codec->enc_mode = AMRWB_DEFAULT_MODE;
-    amr_parse_fmtp(codec, format_parameters, AMRWB_MAX_MODE);
-    amr_fix_frame_length(format_description, AMRWB_SAMPLES_PER_FRAME);
-
-    codec->encoder = E_IF_init();
-    codec->decoder = D_IF_init();
-
-    return (long)codec;
+    return static_cast<unsigned int>(c->samples_in_payload(in, size));
 }
 
-static void amr_destroy(long h_codec)
+/* ---------------------------------------------- codec extension table */
+
+static int write_out(const std::string &s, char *out, unsigned int len)
 {
-    struct amr_codec *codec = (struct amr_codec *)h_codec;
-
-    if (!h_codec)
-        return;
-
-    Encoder_Interface_exit(codec->encoder);
-    Decoder_Interface_exit(codec->decoder);
-
-    free(codec);
-}
-
-static void amrwb_destroy(long h_codec)
-{
-    struct amr_codec *codec = (struct amr_codec *)h_codec;
-
-    if (!h_codec)
-        return;
-
-    E_IF_exit(codec->encoder);
-    D_IF_exit(codec->decoder);
-
-    free(codec);
-}
-
-/* RFC 4867 payload: CMR, table of contents, speech frames */
-static int amr_encode(unsigned char *out_buf, unsigned char *in_buf, unsigned int size, long h_codec, int wb)
-{
-    struct amr_codec *codec      = (struct amr_codec *)h_codec;
-    const int        *frame_bits = wb ? amrwb_bits : amr_bits;
-    unsigned int      frame_size = 2 * (wb ? AMRWB_SAMPLES_PER_FRAME : AMR_SAMPLES_PER_FRAME);
-    unsigned int      nframes    = size / frame_size, pos, i;
-    unsigned char     frames[AMR_MAX_FRAMES][AMR_MAX_FRAME_LEN];
-
-    if (!h_codec) {
-        ERROR("Codec not initialized (h_codec = %li)?!?\n", h_codec);
+    if (!out || s.size() + 1 > len)
         return -1;
-    }
+    std::memcpy(out, s.c_str(), s.size() + 1);
+    return static_cast<int>(s.size());
+}
 
-    if (!nframes || nframes > AMR_MAX_FRAMES)
+static AmrFmtp parse(const char *fmtp, AmrBand band)
+{
+    AmrFmtp f;
+    f.parse(fmtp ? fmtp : "", band);
+    return f;
+}
+
+/* RFC 4867 8.3.1: what a sender declared may go unchanged to a receiver */
+template <AmrBand B> static int ext_relay(const char *sender, const char *receiver)
+{
+    return AmrFmtp::relay_compatible(parse(sender, B), parse(receiver, B), B) ? 1 : 0;
+}
+
+template <AmrBand B> static int ext_supported(const char *fmtp)
+{
+    return parse(fmtp, B).supported() ? 1 : 0;
+}
+
+template <AmrBand B> static int ext_answer(const char *offer, const char *pref, char *out, unsigned int len)
+{
+    AmrFmtp a;
+    if (!AmrFmtp::answer(parse(offer, B), parse(pref, B), B, a))
         return -1;
-
-    /* encoder output: (FT << 3) | (Q << 2), then speech bits */
-    for (i = 0; i < nframes; i++) {
-        const short *pcm = (const short *)(in_buf + i * frame_size);
-        if (wb)
-            E_IF_encode(codec->encoder, codec->enc_mode, pcm, frames[i], 0);
-        else
-            Encoder_Interface_Encode(codec->encoder, (enum Mode)codec->enc_mode, pcm, frames[i], 0);
-    }
-
-    memset(out_buf, 0, 1 + nframes * AMR_MAX_FRAME_LEN);
-
-    /* CMR 15: no mode request */
-    out_buf[0] = 0xf0;
-    pos        = codec->octet_align ? 8 : 4;
-
-    for (i = 0; i < nframes; i++) {
-        unsigned char toc = (frames[i][0] & 0x7c) | (i + 1 < nframes ? 0x80 : 0);
-        copy_bits(out_buf, pos, &toc, 0, 6);
-        pos += codec->octet_align ? 8 : 6;
-    }
-
-    for (i = 0; i < nframes; i++) {
-        int bits = frame_bits[(frames[i][0] >> 3) & 0x0f];
-        if (bits < 0)
-            return -1;
-        copy_bits(out_buf, pos, frames[i] + 1, 0, bits);
-        pos += bits;
-        if (codec->octet_align)
-            pos = OCTET_ALIGN(pos);
-    }
-
-    return (pos + 7) / 8;
+    if (g_cfg.codec.redundancy)
+        a.max_red = static_cast<uint16_t>(std::max<unsigned>(a.max_red, g_cfg.codec.max_red));
+    return write_out(a.emit(), out, len);
 }
 
-static int amr_decode(unsigned char *out_buf, unsigned char *in_buf, unsigned int size, long h_codec, int wb)
+template <AmrBand B> static int ext_offer(const char *incoming, const char *configured, char *out, unsigned int len)
 {
-    struct amr_codec *codec         = (struct amr_codec *)h_codec;
-    const int        *frame_bits    = wb ? amrwb_bits : amr_bits;
-    unsigned int      frame_samples = wb ? AMRWB_SAMPLES_PER_FRAME : AMR_SAMPLES_PER_FRAME;
-    unsigned int      total = size * 8, pos, nframes = 0, i;
-    unsigned char     toc[AMR_MAX_FRAMES], frame[AMR_MAX_FRAME_LEN];
-    short            *dst = (short *)out_buf;
+    AmrFmtp c = parse(configured, B);
+    AmrFmtp o = AmrFmtp::offer(parse(incoming, B), c);
+    /* max-red: what SEMS may send, its own redundancy or the other leg's relayed */
+    unsigned own = g_cfg.codec.redundancy ? g_cfg.codec.max_red : 0;
+    if (!c.has(AmrFmtp::P_MAX_RED) && (own || o.max_red_present)) {
+        o.max_red         = static_cast<uint16_t>(std::max<unsigned>(o.max_red_present ? o.max_red : 0, own));
+        o.max_red_present = true;
+    }
+    return write_out(o.emit(), out, len);
+}
 
-    if (!h_codec) {
-        ERROR("Codec not initialized (h_codec = %li)?!?\n", h_codec);
+/* the parameters the codec works with, from both SDPs of the leg: the
+ * remote's, and the local mode-set when the remote has none (an answer may
+ * set one when the offer had none, and it binds both sides, RFC 4867 8.3.1) */
+template <AmrBand B> static int ext_effective(const char *local, const char *remote, char *out, unsigned int len)
+{
+    AmrFmtp     l = parse(local, B), r = parse(remote, B);
+    std::string s = remote ? remote : "";
+    if (!r.has(AmrFmtp::P_MODE_SET) && l.has(AmrFmtp::P_MODE_SET) && !l.invalid) {
+        AmrFmtp m;
+        m.mode_set = l.mode_set;
+        if (!s.empty())
+            s += "; ";
+        s += m.emit();
+    }
+    return write_out(s, out, len);
+}
+
+/* b=AS of an SDP SEMS sends (TS 26.114 6.2.5.2, Annex K) */
+template <AmrBand B> static int ext_bandwidth(const char *fmtp, unsigned int ptime_ms, unsigned int overhead)
+{
+    AmrFmtp f = parse(fmtp, B);
+    if (!f.supported())
         return -1;
-    }
-
-    /* skip CMR */
-    pos = codec->octet_align ? 8 : 4;
-
-    do {
-        if (nframes == AMR_MAX_FRAMES || pos + 6 > total)
-            return 0;
-        toc[nframes] = 0;
-        copy_bits(&toc[nframes], 0, in_buf, pos, 6);
-        pos += codec->octet_align ? 8 : 6;
-    } while (toc[nframes++] & 0x80);
-
-    for (i = 0; i < nframes; i++) {
-        int bits = frame_bits[(toc[i] >> 3) & 0x0f];
-
-        /* unsupported frame type or truncated packet */
-        if (bits < 0 || pos + bits > total)
-            break;
-
-        memset(frame, 0, sizeof(frame));
-        /* damaged frame (Q=0) is concealed as NO_DATA */
-        frame[0] = (toc[i] & 0x04) ? (toc[i] & 0x7c) : (AMR_FT_NO_DATA << 3);
-        copy_bits(frame + 1, 0, in_buf, pos, bits);
-        pos += bits;
-        if (codec->octet_align)
-            pos = OCTET_ALIGN(pos);
-
-        if (wb)
-            D_IF_decode(codec->decoder, frame, dst + i * frame_samples, 0);
-        else
-            Decoder_Interface_Decode(codec->decoder, frame, dst + i * frame_samples, 0);
-    }
-
-    return 2 * i * frame_samples;
+    return static_cast<int>(f.bandwidth_kbps(B, ptime_ms ? ptime_ms : 20, overhead));
 }
 
-static int pcm16_2_amr(unsigned char *out_buf, unsigned char *in_buf, unsigned int size, unsigned int channels,
-                       unsigned int rate, long h_codec)
+static int ext_marker(long h)
 {
-    return amr_encode(out_buf, in_buf, size, h_codec, 0);
+    AmrCodec *c = codec(h);
+    return c && c->take_marker_flag() ? 1 : 0;
 }
 
-static int amr_2_pcm16(unsigned char *out_buf, unsigned char *in_buf, unsigned int size, unsigned int channels,
-                       unsigned int rate, long h_codec)
+/* redundant frame-blocks ahead of the new ones: the RTP timestamp is earlier */
+static unsigned int ext_ts_back(long h)
 {
-    return amr_decode(out_buf, in_buf, size, h_codec, 0);
+    AmrCodec *c = codec(h);
+    return c ? c->tx_ts_back() : 0;
 }
 
-static int pcm16_2_amrwb(unsigned char *out_buf, unsigned char *in_buf, unsigned int size, unsigned int channels,
-                         unsigned int rate, long h_codec)
+/* the RTP timestamp of the payload decoded next */
+static void ext_rx_ts(long h, unsigned int ts)
 {
-    return amr_encode(out_buf, in_buf, size, h_codec, 1);
+    AmrCodec *c = codec(h);
+    if (c)
+        c->on_rx_ts(ts);
 }
 
-static int amrwb_2_pcm16(unsigned char *out_buf, unsigned char *in_buf, unsigned int size, unsigned int channels,
-                         unsigned int rate, long h_codec)
+/* the peer's a=3gpp_mtsi_app_adapt (TS 26.114 10.2.3) */
+static void ext_app_peer(long h, const char *names)
 {
-    return amr_decode(out_buf, in_buf, size, h_codec, 1);
+    AmrCodec *c = codec(h);
+    if (c)
+        c->set_peer_app_adapt(names);
 }
 
-static unsigned int amr_bytes2samples(long h_codec, unsigned int num_bytes)
+/* RTCP_APP_CMR to send (TS 26.114 10.2.1.5) */
+static unsigned int ext_app_request(long h, unsigned char *data, unsigned int size)
 {
-    return (AMR_SAMPLES_PER_FRAME * num_bytes) / AMR_BYTES_PER_FRAME;
+    AmrCodec *c = codec(h);
+    return c ? c->rtcp_app_request(data, size) : 0;
 }
 
-static unsigned int amr_samples2bytes(long h_codec, unsigned int num_samples)
+/* the RTCP-APP requests the peer sent (CMR, redundancy) */
+static void ext_app_received(long h, const unsigned char *data, unsigned int len)
 {
-    return AMR_BYTES_PER_FRAME * num_samples / AMR_SAMPLES_PER_FRAME;
-}
-/*
-static unsigned int amr_frames2samples(long h_codec, unsigned char *in,unsigned int size)
-{
-    return
-}*/
-
-static unsigned int amrwb_bytes2samples(long h_codec, unsigned int num_bytes)
-{
-    return (AMRWB_SAMPLES_PER_FRAME * num_bytes) / AMRWB_BYTES_PER_FRAME;
+    AmrCodec *c = codec(h);
+    if (c)
+        c->on_rtcp_app_received(data, len);
 }
 
-static unsigned int amrwb_samples2bytes(long h_codec, unsigned int num_samples)
+/* the peer's RTCP report on what SEMS sends: redundancy against its loss */
+static void ext_rtcp_report(long h, unsigned int fraction_lost, unsigned int jitter, unsigned int rtt_usec)
 {
-    return AMRWB_BYTES_PER_FRAME * num_samples / AMRWB_SAMPLES_PER_FRAME;
+    AmrCodec *c = codec(h);
+    if (c)
+        c->on_rtcp_feedback(static_cast<uint8_t>(fraction_lost), 0, jitter, rtt_usec);
 }
-/*
-static unsigned int amrwb_frames2samples(long h_codec, unsigned char *in,unsigned int size)
+
+/* SID updates come every 8th frame (TS 26.093, TS 26.193): the codec's
+ * concealment fills the 140 ms between them with comfort noise */
+#define AMR_PLC_MAX_MS 200
+
+/* the codec mode request comes with the other RTCP-APP requests
+ * (rtcp_app_received), so rtcp_app_cmr is not needed */
+template <AmrBand B> static constexpr amci_codec_ext_t ext_entry(int codec_id)
 {
-}*/
+    return amci_codec_ext_t{
+        .size                  = sizeof(amci_codec_ext_t),
+        .codec_id              = codec_id,
+        .fmtp_relay_compatible = ext_relay<B>,
+        .fmtp_supported        = ext_supported<B>,
+        .fmtp_answer           = ext_answer<B>,
+        .fmtp_offer            = ext_offer<B>,
+        .marker                = ext_marker,
+        .plc_max_ms            = AMR_PLC_MAX_MS,
+        .fmtp_effective        = ext_effective<B>,
+        .fmtp_bandwidth        = ext_bandwidth<B>,
+        .rtcp_app_peer         = ext_app_peer,
+        .rtcp_app_request      = ext_app_request,
+        /* what the codec acts on when received: codec mode requests and
+         * redundancy requests (frame aggregation is SEMS's ptime) */
+        .rtcp_app_names    = "AmrCmr,RedReq",
+        .rtcp_app_received = ext_app_received,
+        .rtcp_report       = ext_rtcp_report,
+        .tx_ts_back        = ext_ts_back,
+        .rx_ts             = ext_rx_ts,
+    };
+}
+
+extern "C" {
+struct amci_codec_ext_t amci_codec_ext[] = {
+    ext_entry<AmrBand::NB>(CODEC_AMR),
+    ext_entry<AmrBand::WB>(CODEC_AMRWB),
+    amci_codec_ext_t{ .size = sizeof(amci_codec_ext_t), .codec_id = -1 },
+};
+}
