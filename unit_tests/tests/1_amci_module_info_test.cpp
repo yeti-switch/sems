@@ -1,6 +1,6 @@
 /*
  * Version, description and configuration of codec (amci) modules: AmPlugIn::dumpAudioPlugIns(),
- * core.show.modules (after the other modules), amci_configure before module_load. The test
+ * core.show.modules (after the other modules) and the module_version metric, amci_configure before module_load. The test
  * modules of unit_tests/amci_modules, loaded here from the build directory, and the core codec
  * module wav (loaded by the tester).
  */
@@ -10,9 +10,13 @@
 #include "AmLcConfig.h"
 #include "AmPlugIn.h"
 #include "CoreRpc.h"
+#include "AmStatistics.h"
+#include "AmUtils.h"
+#include "apps/prometheus_exporter/PrometheusFormat.h"
 
 #include <map>
 #include <string>
+#include <vector>
 
 #ifndef AMCI_TEST_MODULES_DIR
 #error "AMCI_TEST_MODULES_DIR is not set (unit_tests/amci_modules)"
@@ -20,6 +24,7 @@
 
 using std::map;
 using std::string;
+using std::vector;
 
 /* their sections in sems.conf: amci_test_old has one too, which it cannot be given */
 static int load_test_modules()
@@ -142,4 +147,48 @@ TEST(AmciModuleInfo, ShowModulesRpc)
     /* the test module among the last rows, as dumped */
     ASSERT_EQ(codecs.count("amci_test_cpp"), 1u);
     EXPECT_EQ(codecs["amci_test_cpp"].description, "C++ test module, configured with ' value = 42 ', loaded");
+}
+
+/* the module_version metric: one gauge per row of core.show.modules, with the same labels */
+TEST(AmciModuleInfo, ModuleVersionMetric)
+{
+    dump_with_test_modules();
+    static bool metrics = (AmPlugIn::instance()->initMetrics(), true);
+    (void)metrics;
+
+    AmArg rpc;
+    CoreRpc::instance().showModules(AmArg(), rpc);
+
+    vector<map<string, string>> rows;
+    string                      exported;
+    statistics::instance()->iterate_groups([&](const string &name, StatCountersGroupsInterface &group) {
+        if (name != "module_version")
+            return;
+        EXPECT_EQ(group.getType(), StatCountersGroupsInterface::Gauge);
+        group.iterate_counters([&rows](unsigned long long value, const map<string, string> &labels) {
+            EXPECT_EQ(value, 1u);
+            rows.push_back(labels);
+        });
+        prometheus_serialize_group(exported, "sems", name, group, {});
+    });
+
+    ASSERT_EQ(rows.size(), rpc.size());
+    for (size_t i = 0; i < rows.size(); i++) {
+        AmArg &m = rpc.get(i);
+        EXPECT_EQ(rows[i].size(), 3u) << "row " << i;
+        EXPECT_EQ(rows[i]["name"], m["name"].asCStr()) << "row " << i;
+        EXPECT_EQ(rows[i]["version"], m["version"].asCStr()) << "row " << i;
+        EXPECT_EQ(rows[i]["description"], m["description"].asCStr()) << "row " << i;
+    }
+
+    /* as prometheus_exporter writes it: a line per module, the labels escaped */
+    string expected = "# TYPE sems_module_version gauge\n"
+                      "# HELP sems_module_version loaded modules, as core.show.modules lists them\n";
+    for (size_t i = 0; i < rpc.size(); i++) {
+        AmArg &m = rpc.get(i);
+        expected += "sems_module_version{description=\"" + escape_prometheus_label(m["description"].asCStr()) +
+                    "\", name=\"" + escape_prometheus_label(m["name"].asCStr()) + "\", version=\"" +
+                    escape_prometheus_label(m["version"].asCStr()) + "\"} 1\n";
+    }
+    EXPECT_EQ(exported, expected);
 }

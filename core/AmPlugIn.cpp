@@ -880,17 +880,6 @@ bool AmPlugIn::registerFactory4App(const string &app_name, AmSessionFactory *f)
     }
     name2app_mut.unlock();
 
-    // add module version metric
-    auto &group = stat_group(Gauge, "module", "version");
-    // TODO: add explicit size() method for StatCountersGroupsInterface
-    int counters = 0;
-    group.iterate_counters([&counters](unsigned long long, const map<string, string> &) { counters++; });
-    if (!counters) {
-        group.addFunctionCounter([]() -> unsigned long long { return 1; })
-            .addLabel("name", f->getName())
-            .addLabel("version", f->getVersion());
-    }
-
     return res;
 }
 
@@ -965,6 +954,27 @@ void AmPlugIn::dumpPlugins(std::map<string, PluginInfo> &ret)
 void AmPlugIn::dumpAudioPlugIns(std::map<string, PluginInfo> &ret)
 {
     ret.insert(audio_plugins.begin(), audio_plugins.end());
+}
+
+void AmPlugIn::iterateModules(const std::function<void(const string &name, const PluginInfo &info)> &f)
+{
+    std::map<string, PluginInfo> plugins, codecs;
+    dumpPlugins(plugins);
+    dumpAudioPlugIns(codecs);
+    for (const auto *modules : { &plugins, &codecs })
+        for (const auto &it : *modules)
+            f(it.first, it.second);
+}
+
+void AmPlugIn::initMetrics()
+{
+    stat_group(Gauge, "module", "version")
+        .setHelp("loaded modules, as core.show.modules lists them")
+        .addFunctionGroupCounter([](StatCounterInterface::iterate_func_type callback) {
+            AmPlugIn::instance()->iterateModules([&callback](const string &name, const PluginInfo &info) {
+                callback(1, { { "name", name }, { "version", info.version }, { "description", info.description } });
+            });
+        });
 }
 
 #define REGISTER_STUFF(comp_name, map_name, param_name)                                                                \

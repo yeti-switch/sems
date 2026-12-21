@@ -756,6 +756,9 @@ int main(int argc, char *argv[])
 
     AmPlugIn::instance()->registerLoggingPlugins();
 
+    /* before initPlugins(): it starts the modules' threads, prometheus_exporter's http server among them */
+    AmPlugIn::instance()->initMetrics();
+
     if (AmPlugIn::instance()->initPlugins())
         goto error;
 

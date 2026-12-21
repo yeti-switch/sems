@@ -38,6 +38,7 @@
 #include <vector>
 #include <set>
 #include <list>
+#include <functional>
 using std::list;
 using std::string;
 using std::vector;
@@ -307,6 +308,15 @@ class AmPlugIn : public AmPayloadProvider {
      * Dump all codec (amci) modules with name, version and description
      */
     void dumpAudioPlugIns(std::map<string, PluginInfo> &ret);
+
+    /**
+     * All modules as core.show.modules lists them: factory plugins, then codec (amci)
+     * modules, each sorted by name
+     */
+    void iterateModules(const std::function<void(const string &name, const PluginInfo &info)> &f);
+
+    /** 'module_version' metric: one gauge per module of iterateModules() */
+    void initMetrics();
 };
 
 #endif
