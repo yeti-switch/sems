@@ -33,5 +33,28 @@ if (BUILD_TESTING)
         ${CMAKE_CURRENT_BINARY_DIR}/logs
     )
     set(CMAKE_CTEST_ARGUMENTS "--timeout 15" "--repeat after-timeout:3")
+
+    if(ENABLE_LLVM_COVERAGE)
+        set(COV_DIR ${CMAKE_BINARY_DIR}/coverage)
+        set(COV_ARGS -instr-profile=${COV_DIR}/coverage.profdata
+            --ignore-filename-regex='/usr/include/|/unit_tests/|^${CMAKE_BINARY_DIR}/')
+
+        # %m: every instrumented binary (tester, libsems, modules) merges into its own file
+        # across the test processes; failed tests do not abort the report
+        add_custom_target(coverage
+            COMMAND rm -rf ${COV_DIR}
+            COMMAND LLVM_PROFILE_FILE=${COV_DIR}/raw/%m.profraw
+                    ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR}
+                    --timeout 15 --repeat after-timeout:3 || true
+            COMMAND llvm-profdata merge -sparse ${COV_DIR}/raw -o ${COV_DIR}/coverage.profdata
+            COMMAND find ${CMAKE_BINARY_DIR} -name '*.so' -printf '--object=%p\\n' > ${COV_DIR}/objects
+            COMMAND llvm-cov show $<TARGET_FILE:${SEMS_UT}> @${COV_DIR}/objects ${COV_ARGS}
+                    -format=html -output-dir=${COV_DIR}/html
+            COMMAND llvm-cov export $<TARGET_FILE:${SEMS_UT}> @${COV_DIR}/objects ${COV_ARGS} |
+                    jq '{data: [{files: [.data[0].files[] | del(.segments, .expansions, .branches)],
+                    totals: .data[0].totals}]}' > ${COV_DIR}/coverage.json
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        )
+    endif()
 endif()
 
