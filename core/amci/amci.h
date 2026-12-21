@@ -51,6 +51,7 @@ extern "C" {
 #define _GNU_SOURCE
 #endif
 #endif
+#include <stddef.h>
 #include <stdio.h>
 
 /**
@@ -297,6 +298,122 @@ struct amci_codec_t {
         (for codecs with variable frame size)*/
     amci_codec_frames2samples_t frames2samples;
 };
+
+/**
+ * \brief Optional codec extensions
+ *
+ * What SEMS needs to know from some codecs (AMR, AMR-WB, EVS) about their
+ * format parameters (SDP fmtp) and media handling, beyond amci_codec_t.
+ *
+ * A plug-in may export, next to amci_exports, an array of
+ * struct amci_codec_ext_t named AMCI_CODEC_EXT_EXPORT ("amci_codec_ext"),
+ * one entry per codec, ended by an entry with codec_id < 0. AmPlugIn reads it
+ * when it loads the plug-in (AmPlugIn::codecExt(),
+ * AmPlugIn::payloadCodecExt()). Codecs without an entry behave as before.
+ *
+ * 'size' is sizeof(struct amci_codec_ext_t) as the plug-in was built: SEMS
+ * steps through the array by it and uses only the members that fit
+ * (AMCI_CODEC_EXT_HAS()). New members are only ever appended, so plug-ins
+ * built against an older amci.h keep working, and amci_codec_t keeps its
+ * layout. Every member may be NULL or 0. Version 1 of the table had the
+ * members up to fmtp_effective; version 2 appended the rest.
+ *
+ * The format parameters a codec with an entry is initialised with
+ * (amci_codec_init_t) also carry "channels=<n>" when the a=rtpmap of its
+ * payload type has n > 1 channels, and "maxptime=<ms>" from the remote's
+ * a=maxptime.
+ */
+#define AMCI_CODEC_EXT_VERSION 2
+#define AMCI_CODEC_EXT_EXPORT  "amci_codec_ext"
+
+/** May RTP of a stream whose sender declared sender_fmtp be passed unchanged
+ *  to a receiver that negotiated receiver_fmtp (B2B relay)? 1: yes, 0: no
+ *  (the stream is transcoded). */
+typedef int (*amci_fmtp_relay_t)(const char *sender_fmtp, const char *receiver_fmtp);
+/** Can the codec send and receive with these format parameters? 1 / 0 */
+typedef int (*amci_fmtp_check_t)(const char *fmtp);
+/** SDP answer: the fmtp to answer an offered payload type with. pref_fmtp:
+ *  wishes for this leg (configured format parameters, or what the other leg
+ *  negotiated), may be empty. Returns the length written to out (the string
+ *  and its terminating NUL fit into out_len), or -1: reject the payload type. */
+typedef int (*amci_fmtp_answer_t)(const char *offer_fmtp, const char *pref_fmtp, char *out, unsigned int out_len);
+/** SDP offer: the fmtp to offer toward a leg, from the fmtp of the offer that
+ *  came in on the other leg (may be empty) and the configured one. Returns the
+ *  length written to out, or -1: keep the configured fmtp as it is. */
+typedef int (*amci_fmtp_offer_t)(const char *incoming_fmtp, const char *configured_fmtp, char *out,
+                                 unsigned int out_len);
+/** RTP marker bit of the packet just encoded (the first of a talk spurt): 1 / 0 */
+typedef int (*amci_codec_marker_t)(long h_codec);
+/** A codec mode request from the peer in RTCP-APP (3GPP TS 26.114 10.2.1.5),
+ *  for codecs without rtcp_app_received */
+typedef void (*amci_codec_cmr_t)(long h_codec, int cmr);
+/** The format parameters a stream's codec is initialised with, from the local
+ *  and the remote fmtp of its leg (default: the remote's, else the local
+ *  ones). Returns the length written to out, or -1: use the default. */
+typedef int (*amci_fmtp_effective_t)(const char *local_fmtp, const char *remote_fmtp, char *out, unsigned int out_len);
+/** SDP bandwidth (b=AS): the kbit/s, rounded up, that receiving this payload
+ *  type needs with these format parameters (of an SDP SEMS sends) and ptime_ms
+ *  of audio per packet, at the codec's highest allowed rate, with
+ *  overhead_octets of IP, UDP and RTP headers per packet (3GPP TS 26.114
+ *  6.2.5). <= 0: not known. */
+typedef int (*amci_fmtp_bandwidth_t)(const char *fmtp, unsigned int ptime_ms, unsigned int overhead_octets);
+/** The RTCP-APP requests the peer accepts (its a=3gpp_mtsi_app_adapt, 3GPP TS
+ *  26.114 10.2.3, e.g. "RedReq,AmrCmr"); NULL when RTCP is off. */
+typedef void (*amci_codec_app_peer_t)(long h_codec, const char *req_names);
+/** RTCP-APP requests the codec wants sent now (TS 26.114 10.2.1: ID << 4 |
+ *  data, one or two octets each, no padding); called after each packet sent.
+ *  Returns the octets written to data (at most size), 0: none. */
+typedef unsigned int (*amci_codec_app_request_t)(long h_codec, unsigned char *data, unsigned int size);
+/** RTCP-APP requests received from the peer (the application-dependent data
+ *  of an APP packet with name "3GM7", TS 26.114 10.2.1, as it came); a codec
+ *  with this member gets the codec mode request here, not by rtcp_app_cmr. */
+typedef void (*amci_codec_app_received_t)(long h_codec, const unsigned char *data, unsigned int len);
+/** The report block the peer sent about the stream SEMS sends: fraction lost
+ *  (/256), interarrival jitter (RTP timestamp units), round-trip time (usec,
+ *  0: not known). */
+typedef void (*amci_codec_rtcp_report_t)(long h_codec, unsigned int fraction_lost, unsigned int jitter,
+                                         unsigned int rtt_usec);
+/** The packet just encoded starts this many samples before the audio given to
+ *  the encoder (redundant frames ahead of the new ones, RFC 4867 4.1): SEMS
+ *  sends it with an RTP timestamp that much earlier. */
+typedef unsigned int (*amci_codec_ts_back_t)(long h_codec);
+/** The RTP timestamp of the payload the codec decodes next, called right
+ *  before its decode function: repeated (redundant) frames are known by their
+ *  time, and a gap before the payload can be concealed first. */
+typedef void (*amci_codec_rx_ts_t)(long h_codec, unsigned int rtp_ts);
+
+struct amci_codec_ext_t {
+    unsigned int size;     /**< sizeof(struct amci_codec_ext_t) of the plug-in */
+    int          codec_id; /**< codec id (amci/codecs.h); < 0 ends the array */
+
+    amci_fmtp_relay_t   fmtp_relay_compatible;
+    amci_fmtp_check_t   fmtp_supported;
+    amci_fmtp_answer_t  fmtp_answer;
+    amci_fmtp_offer_t   fmtp_offer;
+    amci_codec_marker_t marker;
+    /** the codec's PLC may fill gaps of up to this many ms (e.g. comfort
+     *  noise between DTX SID updates), also before a talk spurt; 0: the
+     *  default limit (PLC_MAX_SAMPLES) */
+    unsigned int          plc_max_ms;
+    amci_codec_cmr_t      rtcp_app_cmr;
+    amci_fmtp_effective_t fmtp_effective;
+
+    /* version 2 */
+    amci_fmtp_bandwidth_t    fmtp_bandwidth;
+    amci_codec_app_peer_t    rtcp_app_peer;
+    amci_codec_app_request_t rtcp_app_request;
+    /** the RTCP-APP requests the codec acts on, for the a=3gpp_mtsi_app_adapt
+     *  of the SDP SEMS sends (e.g. "AmrCmr,RedReq"); NULL: none */
+    const char               *rtcp_app_names;
+    amci_codec_app_received_t rtcp_app_received;
+    amci_codec_rtcp_report_t  rtcp_report;
+    amci_codec_ts_back_t      tx_ts_back;
+    amci_codec_rx_ts_t        rx_ts;
+};
+
+/** Does the extension table entry ext have the member m (and is it set)? */
+#define AMCI_CODEC_EXT_HAS(ext, m)                                                                                     \
+    ((ext) && (ext)->size >= offsetof(struct amci_codec_ext_t, m) + sizeof((ext)->m) && (ext)->m)
 
 /** \brief supported subtypes for a file */
 struct amci_subtype_t {
