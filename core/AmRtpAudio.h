@@ -99,6 +99,10 @@ class AmRtpAudio : public AmRtpStream, public AmAudio, public AmPLCBuffer {
 
     bool use_default_plc;
 
+    /** optional extensions of the current codec (amci_codec_ext_t), or NULL */
+    const struct amci_codec_ext_t *codec_ext = nullptr;
+    void                           updateCodecExt();
+
     unsigned long long last_check;
     bool               last_check_i;
     bool               send_int;

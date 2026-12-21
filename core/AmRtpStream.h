@@ -446,7 +446,8 @@ class AmRtpStream : public AmObject
 
     int send_udptl(unsigned int ts, unsigned char *buffer, unsigned int size);
 
-    int send(unsigned int ts, unsigned char *buffer, unsigned int size);
+    /** marker: the RTP marker bit */
+    int send(unsigned int ts, unsigned char *buffer, unsigned int size, bool marker = false);
 
     int compile_and_send(const int payload, bool marker, unsigned int ts, unsigned char *buffer, unsigned int size);
 

@@ -79,6 +79,16 @@ class AmPlayoutBuffer {
     /** the recv_offset initialized ?  */
     bool recv_offset_i;
 
+    /** the codec's PLC limit in ms (amci_codec_ext_t::plc_max_ms); 0: PLC_MAX_SAMPLES */
+    unsigned int plc_max_ms;
+    unsigned int plcMaxSamples() const
+    {
+        if (!plc_max_ms)
+            return PLC_MAX_SAMPLES;
+        unsigned int s = plc_max_ms * sample_rate / 1000;
+        return s < AUDIO_BUFFER_SIZE ? s : AUDIO_BUFFER_SIZE;
+    }
+
     void buffer_put(unsigned int ts, ShortSample *buf, unsigned int len);
     void buffer_get(unsigned int ts, ShortSample *buf, unsigned int len);
 
@@ -94,6 +104,10 @@ class AmPlayoutBuffer {
     virtual u_int32_t read(u_int32_t ts, int16_t *buf, u_int32_t len);
 
     void clearLastTs() { last_ts_i = false; }
+
+    /** let the codec's PLC fill gaps of up to ms (e.g. comfort noise between
+     *  DTX SID updates), also before a talk spurt; 0: the default limit */
+    void setPlcMaxMs(unsigned int ms) { plc_max_ms = ms; }
 };
 
 /** \brief adaptive playout buffer */

@@ -30,6 +30,8 @@
 #include "AmAudioFileRecorderStereoMP3.h"
 #include "AmSession.h"
 #include "AmPlayoutBuffer.h"
+#include "AmPlugIn.h"
+#include "amci/amci.h"
 #include "AmUtils.h"
 #include <sys/time.h>
 #include <assert.h>
@@ -361,7 +363,10 @@ int AmRtpAudio::put(unsigned long long system_ts, unsigned char *buffer, int inp
 
     update_user_ts(system_ts);
 
-    return send(tx_user_ts, static_cast<unsigned char *>(samples), static_cast<unsigned int>(s));
+    // codecs with DTX mark the first packet of a talk spurt (RFC 3551 4.1)
+    bool marker = AMCI_CODEC_EXT_HAS(codec_ext, marker) && codec_ext->marker(fmt->getHCodec());
+
+    return send(tx_user_ts, static_cast<unsigned char *>(samples), static_cast<unsigned int>(s), marker);
 }
 
 void AmRtpAudio::put_on_idle(unsigned long long system_ts)
@@ -419,6 +424,7 @@ AmRtpStream::InitResult AmRtpAudio::init(const AmSdp &local, const AmSdp &remote
 
         amci_codec_t *codec = fmt->getCodec();
         use_default_plc     = ((codec == nullptr) || (codec->plc == nullptr));
+        updateCodecExt();
 
 #ifndef USE_SPANDSP_PLC
         fec.reset(new LowcFE(static_cast<unsigned int>(getSampleRate())));
@@ -527,6 +533,7 @@ int AmRtpAudio::setCurrentPayload(int payload, int frame_size)
         if (!ret) {
             amci_codec_t *codec = fmt->getCodec();
             use_default_plc     = ((codec == nullptr) || (codec->plc == nullptr));
+            updateCodecExt();
             if (old_rate != fmt->getRate()) {
 #ifndef USE_SPANDSP_PLC
                 fec.reset(new LowcFE(fmt->getRate()));
@@ -539,6 +546,17 @@ int AmRtpAudio::setCurrentPayload(int payload, int frame_size)
     } else {
         return 0;
     }
+}
+
+void AmRtpAudio::updateCodecExt()
+{
+    amci_codec_t *codec = fmt.get() ? fmt->getCodec() : nullptr;
+    codec_ext           = codec ? AmPlugIn::instance()->codecExt(codec->id) : nullptr;
+    unsigned int max_ms = 0;
+    if (!use_default_plc && AMCI_CODEC_EXT_HAS(codec_ext, plc_max_ms))
+        max_ms = codec_ext->plc_max_ms;
+    if (playout_buffer.get())
+        playout_buffer->setPlcMaxMs(max_ms);
 }
 
 unsigned int AmRtpAudio::conceal_loss(unsigned int ts_diff, unsigned char *buffer)
@@ -636,6 +654,7 @@ void AmRtpAudio::resetPlayoutBuffer()
         DBG("Simple playout buffer activated");
         break;
     }
+    updateCodecExt();
 }
 
 void AmRtpAudio::setMaxRtpTime(uint32_t ts)

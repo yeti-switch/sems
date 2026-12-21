@@ -872,7 +872,7 @@ unsigned int AmRtpStream::get_adjusted_ts(unsigned int ts)
     return adjusted_ts;
 }
 
-int AmRtpStream::send(unsigned int user_ts, unsigned char *buffer, unsigned int size)
+int AmRtpStream::send(unsigned int user_ts, unsigned char *buffer, unsigned int size, bool marker)
 {
     if ((mute) || (!sending))
         return 0;
@@ -897,7 +897,7 @@ int AmRtpStream::send(unsigned int user_ts, unsigned char *buffer, unsigned int 
 
     last_not_supported_tx_payload = -1;
 
-    int ret = compile_and_send(it->second.remote_pt, false, user_ts, buffer, size);
+    int ret = compile_and_send(it->second.remote_pt, marker, user_ts, buffer, size);
 
     if (ret < 0 && session)
         session->postEvent(new AmRtpSendingErrorEvent());
