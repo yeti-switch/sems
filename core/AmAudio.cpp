@@ -160,6 +160,18 @@ long AmAudioFormat::getHCodec()
 }
 
 #ifdef USE_LIBSAMPLERATE
+static int resampling_converter = SRC_SINC_FASTEST;
+
+void AmAudio::setResamplingConverter(int converter)
+{
+    resampling_converter = converter;
+}
+
+int AmAudio::resamplingConverter()
+{
+    return resampling_converter;
+}
+
 AmLibSamplerateResamplingState::AmLibSamplerateResamplingState()
     : resample_state(NULL)
     , resample_buf_samples(0)
@@ -182,8 +194,11 @@ unsigned int AmLibSamplerateResamplingState::resample(unsigned char *samples, un
     // DBG("resampling packet of size %d with ratio %f", s, ratio);
     if (!resample_state) {
         int src_error;
-        // for better quality but more CPU usage, use SRC_SINC_ converters
-        resample_state = src_new(SRC_LINEAR, 1, &src_error);
+        // band-limited (sinc) conversion: SRC_LINEAR has no anti-alias filter,
+        // so downsampling (a wideband codec to G.711) folded everything above
+        // the new Nyquist frequency back into the band (and upsampling left
+        // images above the old one)
+        resample_state = src_new(resampling_converter, 1, &src_error);
         if (!resample_state) {
             ERROR("samplerate initialization error: ");
         }
@@ -223,20 +238,25 @@ unsigned int AmLibSamplerateResamplingState::resample(unsigned char *samples, un
 
             out_samples = PCM16_B2S(s);
 
-            src_float_to_short_array(resample_out, samples_s, out_samples);
+            if (resample_out_buf_samples >= out_samples) {
+                src_float_to_short_array(resample_out, samples_s, out_samples);
+                resample_out_buf_samples -= out_samples;
+                memmove(resample_out, &resample_out[out_samples], resample_out_buf_samples * sizeof(float));
+            } else {
+                // less than asked for: the converter's delay at the start of a
+                // stream (a sinc filter holds back half its length); silence
+                // ahead of what it gave, rather than stale buffer contents
+                size_t lead = out_samples - resample_out_buf_samples;
+                memset(samples_s, 0, lead * sizeof(signed short));
+                src_float_to_short_array(resample_out, samples_s + lead, resample_out_buf_samples);
+                resample_out_buf_samples = 0;
+            }
 
             if (resample_buf_samples != (unsigned int)src_data.input_frames_used) {
                 memmove(resample_in, &resample_in[src_data.input_frames_used],
                         (resample_buf_samples - src_data.input_frames_used) * sizeof(float));
             }
             resample_buf_samples = resample_buf_samples - src_data.input_frames_used;
-
-            if (resample_out_buf_samples > out_samples) {
-                resample_out_buf_samples -= out_samples;
-                memmove(resample_out, &resample_out[out_samples], resample_out_buf_samples * sizeof(float));
-            } else {
-                resample_out_buf_samples = 0;
-            }
         }
     }
 

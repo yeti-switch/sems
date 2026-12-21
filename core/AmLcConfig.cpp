@@ -1,4 +1,7 @@
 #include "AmLcConfig.h"
+#ifdef USE_LIBSAMPLERATE
+#include <samplerate.h>
+#endif
 #include <algorithm>
 #include <string.h>
 #include <netdb.h>
@@ -143,6 +146,7 @@
 #define PARAM_PCAP_UPLOAD_QUEUE_NAME       "pcap_upload_queue"
 #define PARAM_SKL_UPLOAD_QUEUE_NAME        "skl_upload_queue"
 #define PARAM_RESAMPLE_LIBRARY_NAME        "resampling_library"
+#define PARAM_RESAMPLE_QUALITY_NAME        "resampling_quality"
 #define PARAM_ENABLE_ZRTP_NAME             "enable_zrtp"
 #define PARAM_EXCLUDE_PAYLOADS_NAME        "exclude_payloads"
 #define PARAM_DEAMON_NAME                  "daemon"
@@ -575,6 +579,7 @@ static cfg_opt_t general[] = { CFG_FUNC("include", &cfg_include),
 #ifndef USE_INTERNAL_RESAMPLER
                                CFG_STR(PARAM_RESAMPLE_LIBRARY_NAME, VALUE_LIBSAMPLERATE, CFGF_NONE),
 #endif
+                               CFG_STR(PARAM_RESAMPLE_QUALITY_NAME, "sinc_fastest", CFGF_NONE),
 #endif
 #ifdef USE_INTERNAL_RESAMPLER
                                CFG_STR(PARAM_RESAMPLE_LIBRARY_NAME, VALUE_INTERNAL, CFGF_NONE),
@@ -793,6 +798,34 @@ int validate_100rel_func(cfg_t *cfg, cfg_opt_t *opt)
     return valid ? 0 : 1;
 }
 
+#ifdef USE_LIBSAMPLERATE
+/* resampling_quality: the libsamplerate converter */
+static int resampling_converter_of(const std::string &v)
+{
+    if (v == "linear")
+        return SRC_LINEAR;
+    if (v == "sinc_fastest")
+        return SRC_SINC_FASTEST;
+    if (v == "sinc_medium")
+        return SRC_SINC_MEDIUM_QUALITY;
+    if (v == "sinc_best")
+        return SRC_SINC_BEST_QUALITY;
+    return -1;
+}
+
+int validate_resampling_quality_func(cfg_t *cfg, cfg_opt_t *opt)
+{
+    std::string value = cfg_getstr(cfg, opt->name);
+    if (resampling_converter_of(value) < 0) {
+        ERROR("invalid value \'%s\' of the option \'%s\' - must be \'sinc_fastest\', \'sinc_medium\', "
+              "\'sinc_best\' or \'linear\'",
+              value.c_str(), opt->name);
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 int validate_resampling_func(cfg_t *cfg, cfg_opt_t *opt)
 {
     std::string value = cfg_getstr(cfg, opt->name);
@@ -975,6 +1008,9 @@ void AmLcConfig::setValidationFunction(cfg_t *cfg)
     cfg_set_validate_func(cfg, SECTION_GENERAL_NAME "|" PARAM_UNHDL_REP_LOG_LVL_NAME, validate_log_func);
     cfg_set_validate_func(cfg, SECTION_GENERAL_NAME "|" PARAM_RTP_SEND_ERRORS_LOG_LVL_NAME, validate_log_func);
     cfg_set_validate_func(cfg, SECTION_GENERAL_NAME "|" PARAM_RESAMPLE_LIBRARY_NAME, validate_resampling_func);
+#ifdef USE_LIBSAMPLERATE
+    cfg_set_validate_func(cfg, SECTION_GENERAL_NAME "|" PARAM_RESAMPLE_QUALITY_NAME, validate_resampling_quality_func);
+#endif
     cfg_set_validate_func(cfg, SECTION_GENERAL_NAME "|" PARAM_SYMMETRIC_MODE_NAME, validate_symmetric_mode_func);
 
     cfg_set_error_function(cfg, cfg_error_callback);
@@ -1197,6 +1233,9 @@ int AmLcConfig::readGeneral(cfg_t *cfg, ConfigContainer *config)
         config->resampling_implementation_type = AmAudio::UNAVAILABLE;
     else if (value == VALUE_INTERNAL)
         config->resampling_implementation_type = AmAudio::INTERNAL_RESAMPLER;
+#ifdef USE_LIBSAMPLERATE
+    AmAudio::setResamplingConverter(resampling_converter_of(cfg_getstr(gen, PARAM_RESAMPLE_QUALITY_NAME)));
+#endif
     config->enable_zrtp          = cfg_getbool(gen, PARAM_ENABLE_ZRTP_NAME);
     config->ssl_key_log_filepath = cfg_getstr(gen, PARAM_TLS_SSL_KEY_LOG_FILE);
 #ifndef DISABLE_DAEMON_MODE

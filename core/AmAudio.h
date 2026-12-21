@@ -264,6 +264,11 @@ class AmAudio : public AmObject {
 
     static AmResamplingState *makeResamplingState();
 
+    /** libsamplerate converter (SRC_SINC_FASTEST, ...; sems.conf
+     *  resampling_quality) for the resampling states made from now on */
+    static void setResamplingConverter(int converter);
+    static int  resamplingConverter();
+
   protected:
     string recorder_id;
     bool   record_enabled;

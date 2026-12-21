@@ -747,6 +747,17 @@ general {
      */
     //resampling_library = libsamplerate
 
+    /* optional parameter: resampling_quality
+     *
+     * libsamplerate converter for rate conversion between codecs (e.g. a
+     * wideband codec and G.711): sinc_fastest, sinc_medium, sinc_best
+     * (band-limited: nothing above the lower rate's Nyquist frequency folds
+     * back) or linear (cheapest, no anti-alias filter).
+     *
+     * default: sinc_fastest
+     */
+    //resampling_quality = sinc_fastest
+
     /* optional parameter: enable_zrtp
      *
      * enable ZRTP protocol
