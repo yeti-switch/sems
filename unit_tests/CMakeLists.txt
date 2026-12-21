@@ -53,6 +53,12 @@ if (BUILD_TESTING)
             COMMAND llvm-cov export $<TARGET_FILE:${SEMS_UT}> @${COV_DIR}/objects ${COV_ARGS} |
                     jq '{data: [{files: [.data[0].files[] | del(.segments, .expansions, .branches)],
                     totals: .data[0].totals}]}' > ${COV_DIR}/coverage.json
+            # cobertura for gitlab MR diffs; methods are dropped to fit the gitlab report size limit
+            COMMAND grcov ${COV_DIR}/coverage.profdata --binary-path ${CMAKE_BINARY_DIR} -s .
+                    -o ${COV_DIR}/coverage.cobertura.xml --output-types cobertura
+                    --llvm --llvm-path=/usr/bin --ignore-not-existing
+                    --ignore '/usr/*' --ignore 'build/*' --ignore '*unit_tests/*'
+            COMMAND perl -pi -e 's|<methods>.*?</methods>|<methods/>|g' ${COV_DIR}/coverage.cobertura.xml
             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
         )
     endif()
