@@ -372,41 +372,66 @@ AmRtpStream::InitResult AmRtpStream::init(const AmSdp &local, const AmSdp &remot
             payloads.erase(p_it, payloads.end());
 
         // second pass on remote SDP - initialize payload IDs used by remote (remote_pt)
-        sdp_it = remote_media.payloads.begin();
-        while (sdp_it != remote_media.payloads.end()) {
+        //
+        // A remote payload with the same payload type and name as a local one
+        // is matched to it first (an answer keeps the offer's payload types,
+        // RFC 3264 6.1): an offer may carry several payload types of one codec
+        // with different parameters (e.g. AMR with and without octet-align or
+        // crc), and the codec must get the one that was answered. The others
+        // are matched by name, as before.
+        bool isAllowTransport = (local_media.transport == TP_RTPAVP || local_media.transport == TP_UDPTLSRTPSAVP ||
+                                 local_media.transport == TP_RTPSAVP);
+        for (int pass = 0; pass < 2; pass++) {
+            for (sdp_it = remote_media.payloads.begin(); sdp_it != remote_media.payloads.end(); ++sdp_it) {
+                PayloadMappingTable::iterator pmt_it = pl_map.end();
+                if (sdp_it->encoding_name.empty() || (isAllowTransport && sdp_it->payload_type < 20)) {
+                    // must be a static payload
+                    if (pass == 1)
+                        pmt_it = pl_map.find(sdp_it->payload_type);
+                } else {
+                    for (p_it = payloads.begin(); p_it != payloads.end(); ++p_it) {
+                        if (!strcasecmp(p_it->name.c_str(), sdp_it->encoding_name.c_str()) &&
+                            (p_it->advertised_clock_rate == (unsigned int)sdp_it->clock_rate) &&
+                            (pass == 1 || p_it->pt == sdp_it->payload_type))
+                        {
+                            pmt_it = pl_map.find(p_it->pt);
+                            break;
+                        }
+                    }
+                }
 
-            // TODO: match not only on encoding name
-            //       but also on parameters, if necessary
-            //       Some codecs define multiple payloads
-            //       with different encoding parameters
-            PayloadMappingTable::iterator pmt_it = pl_map.end();
-            bool isAllowTransport = (local_media.transport == TP_RTPAVP || local_media.transport == TP_UDPTLSRTPSAVP ||
-                                     local_media.transport == TP_RTPSAVP);
-            if (sdp_it->encoding_name.empty() || (isAllowTransport && sdp_it->payload_type < 20)) {
-                // must be a static payload
-                pmt_it = pl_map.find(sdp_it->payload_type);
-            } else {
-                for (p_it = payloads.begin(); p_it != payloads.end(); ++p_it) {
-                    if (!strcasecmp(p_it->name.c_str(), sdp_it->encoding_name.c_str()) &&
-                        (p_it->advertised_clock_rate == (unsigned int)sdp_it->clock_rate))
-                    {
-                        pmt_it = pl_map.find(p_it->pt);
-                        break;
+                // initialize remote_pt if not already there
+                if (pmt_it == pl_map.end() || pmt_it->second.remote_pt >= 0)
+                    continue;
+                pmt_it->second.remote_pt = sdp_it->payload_type;
+
+                // the format parameters the codec works with: the remote's,
+                // unless the codec combines them with ours (fmtp_effective)
+                Payload                &pl  = payloads[pmt_it->second.index];
+                const amci_codec_ext_t *ext = AmPlugIn::instance()->codecExt(pl.codec_id);
+                pl.format_parameters =
+                    AmPlugIn::effectiveFmtp(ext, pl.format_parameters, sdp_it->sdp_format_parameters);
+
+                // codecs with the extension table also get the number of
+                // channels (a=rtpmap) and the remote's a=maxptime
+                if (ext) {
+                    auto add = [&pl](const string &param) {
+                        if (!pl.format_parameters.empty())
+                            pl.format_parameters += "; ";
+                        pl.format_parameters += param;
+                    };
+                    if (sdp_it->encoding_param > 1)
+                        add("channels=" + std::to_string(sdp_it->encoding_param));
+                    for (const auto &a : remote_media.attributes) {
+                        if (a.attribute == "maxptime" && !a.value.empty()) {
+                            if (pl.format_parameters.find("maxptime") == string::npos)
+                                add("maxptime=" + a.value);
+                            break;
+                        }
                     }
                 }
             }
-
-            // TODO: remove following code once proper
-            //       payload matching is implemented
-            //
-            // initialize remote_pt if not already there
-            if (pmt_it != pl_map.end() && (pmt_it->second.remote_pt < 0)) {
-                pmt_it->second.remote_pt = sdp_it->payload_type;
-                if (!sdp_it->sdp_format_parameters.empty())
-                    payloads[pmt_it->second.index].format_parameters = sdp_it->sdp_format_parameters;
-            }
-            ++sdp_it;
-        } // while(sdp_it != remote_media.payloads.end())
+        }
 
         // set remote address - media c-line having precedence over session c-line
         if (remote.conn.address.empty() && remote_media.conn.address.empty()) {
