@@ -226,6 +226,7 @@ void StreamData::initialize(bool audio)
     enable_inbound_dtmf_filtering = false;
     relay_map.clear();
     relay_mask.clear();
+    relay_converters.clear();
     relay_enabled = false;
     relay_port    = 0;
     relay_paused  = false;
@@ -456,6 +457,7 @@ void StreamData::setRelayStream(AmRtpAudio *other)
     stream->setForceBuffering(other->isRecordEnabled());
     stream->setRelayPayloads(relay_mask);
     stream->setRelayPayloadMap(relay_map);
+    stream->setRelayConverters(relay_converters);
     if (!relay_paused)
         stream->enableRtpRelay();
     stream->setRAddr(relay_address, static_cast<unsigned short>(relay_port));
@@ -463,7 +465,12 @@ void StreamData::setRelayStream(AmRtpAudio *other)
 
 void StreamData::setRelayPayloads(const SdpMedia &m, RelayController *ctrl)
 {
+    ctrl->clearRelayConverters();
     ctrl->computeRelayMask(m, relay_enabled, relay_mask, relay_map);
+    ctrl->getRelayConverters(relay_converters);
+    // only for payloads relayed (an override of computeRelayMask may have cleared them)
+    for (auto it = relay_converters.begin(); it != relay_converters.end();)
+        it = relay_mask.get(it->first) ? std::next(it) : relay_converters.erase(it);
 }
 
 void StreamData::setRelayDestination(const string &connection_address, int port)

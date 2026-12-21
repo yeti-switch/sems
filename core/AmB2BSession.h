@@ -415,6 +415,18 @@ class AmB2BSession : public AmSession, protected RelayController {
 
     // see RelayController
     virtual void computeRelayMask(const SdpMedia &m, bool &enable, PayloadMask &mask, PayloadRelayMap &map) override;
+    /** May RTP of the dynamic payload `sender` (as the other leg's remote
+     *  declared it) be relayed unchanged to this leg's remote, which declared
+     *  `receiver`? The same number of channels, and the codec's
+     *  amci_codec_ext_t::fmtp_relay_compatible() rule, if it has one, with
+     *  the receiver's parameters as negotiated in receiver_local (our local
+     *  SDP of the receiving leg, may be NULL). */
+    static bool  relayFmtpCompatible(const SdpPayload &sender, const SdpPayload &receiver, const AmSdp *receiver_local,
+                                     int media_type);
+    virtual void clearRelayConverters() override;
+    virtual void getRelayConverters(PayloadRelayConverters &conv) override;
+    /** converters computeRelayMask() found (relay with conversion) */
+    PayloadRelayConverters relay_converters;
 };
 
 class AmB2BCalleeSession;

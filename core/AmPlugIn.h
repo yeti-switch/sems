@@ -34,6 +34,7 @@
 #include "sip/wheeltimer.h"
 
 #include <string>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 #include <set>
@@ -53,6 +54,8 @@ struct SdpPayload;
 
 struct amci_exports_t;
 struct amci_codec_t;
+struct amci_codec_ext_t;
+class AmRelayConverter;
 struct amci_payload_t;
 struct amci_inoutfmt_t;
 struct amci_subtype_t;
@@ -97,6 +100,9 @@ class AmPlugIn : public AmPayloadProvider {
     std::multimap<int, int>             payload_order;
     std::map<string, amci_inoutfmt_t *> file_formats;
 
+    /** optional codec extensions (amci_codec_ext_t), by codec id */
+    std::map<int, const amci_codec_ext_t *> codec_exts;
+
     std::map<string, AmSessionFactory *> name2app;
     AmMutex                              name2app_mut;
 
@@ -128,12 +134,33 @@ class AmPlugIn : public AmPayloadProvider {
     int loadConfPlugIn(AmPluginFactory *cb);
     int loadLogFacPlugIn(AmPluginFactory *f);
 
+    /** reads the plug-in's codec extension table (amci_codec_ext), if it has one */
+    void loadCodecExt(void *h_dl, const string &file);
+
     int initLoggingModules();
 
   public:
     int addCodec(amci_codec_t *c);
     int addPayload(amci_payload_t *p);
     int addFileFormat(amci_inoutfmt_t *f);
+
+    /** Optional extensions of a codec (amci_codec_ext_t), or NULL. */
+    const amci_codec_ext_t *codecExt(int codec_id) const;
+    /** Extensions of the codec of a payload known by encoding name and clock
+     *  rate, or NULL. */
+    const amci_codec_ext_t *payloadCodecExt(const string &encoding_name, unsigned int rate) const;
+    /** A converter that relays the payload src (with the format parameters its
+     *  leg negotiated, src_fmtp) as the payload dst (dst_fmtp) without decoding:
+     *  amci_codec_ext_t::relay_conv_open() of the sender's codec, else of the
+     *  receiver's; nullptr if neither converts. */
+    std::shared_ptr<AmRelayConverter> openRelayConverter(const string &src_name, unsigned int src_rate,
+                                                         const string &src_fmtp, const string &dst_name,
+                                                         unsigned int dst_rate, const string &dst_fmtp,
+                                                         unsigned char dst_payload) const;
+    /** The format parameters a codec works with, from the local and the
+     *  remote fmtp of its leg: amci_codec_ext_t::fmtp_effective(), else the
+     *  remote's, else the local ones. */
+    static string effectiveFmtp(const amci_codec_ext_t *ext, const string &local_fmtp, const string &remote_fmtp);
 
     void set_load_rtld_global(const string &plugin_name);
 

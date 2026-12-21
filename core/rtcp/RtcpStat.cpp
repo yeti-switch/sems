@@ -39,6 +39,13 @@ RtcpBidirectionalStat::RtcpBidirectionalStat()
     , total_lost(0)
     , fraction_lost(0)
     , sr_lsr(0)
+    , rtcp_app_cmr(-1)
+    , rtcp_app_cmr_seq(0)
+    , rtcp_app_len(0)
+    , rtcp_app_seq(0)
+    , rtcp_remote_fraction_lost(0)
+    , rtcp_remote_jitter_last(0)
+    , rtcp_rtt_last(0)
 {
     timerclear(&rx_recv_time);
     timerclear(&start);

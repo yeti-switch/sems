@@ -1187,6 +1187,7 @@ void AmMediaEndpoint::onRtcpPacket(AmRtpPacket *p, AmMediaTransport *t)
     clearRTPTimeout(&p->recv_time);
     // TODO(C3): per-member RTCP via SDES MID (R14); for now stats go to the primary
     p->rtcp_parse_update_stats(streams.front()->rtp_stats);
+    streams.front()->onRtcpAppReceived();
     if (cur_rtcp_trans != t && multiplexing)
         cur_rtcp_trans = t;
 }

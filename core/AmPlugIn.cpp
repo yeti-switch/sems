@@ -27,6 +27,7 @@
  */
 
 #include "AmPlugIn.h"
+#include "AmRelayConverter.h"
 #include "AmApi.h"
 #include "AmSdp.h"
 #include "RTPParameters.h"
@@ -42,6 +43,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <string.h>
+#include <strings.h>
 #include <errno.h>
 #include <libgen.h>
 
@@ -306,6 +308,7 @@ int AmPlugIn::loadPlugIn(const string &file, const string &plugin_name)
     if (exports) {
         if (loadAudioPlugIn(exports))
             goto error;
+        loadCodecExt(h_dl, file);
         goto end;
     }
 
@@ -723,6 +726,93 @@ int AmPlugIn::loadLogFacPlugIn(AmPluginFactory *f)
     return 0;
 error:
     return -1;
+}
+
+void AmPlugIn::loadCodecExt(void *h_dl, const string &file)
+{
+    const amci_codec_ext_t *ext = (const amci_codec_ext_t *)dlsym(h_dl, AMCI_CODEC_EXT_EXPORT);
+    if (!ext)
+        return;
+    // the entries are ext->size apart: a plug-in built against an older or
+    // newer amci.h has a shorter or longer struct than this SEMS
+    for (; ext->codec_id >= 0; ext = (const amci_codec_ext_t *)((const char *)ext + ext->size)) {
+        if (ext->size < offsetof(amci_codec_ext_t, fmtp_relay_compatible)) {
+            ERROR("%s: codec extension table entry too short (%u bytes), table ignored", file.c_str(), ext->size);
+            return;
+        }
+        if (codecs.find(ext->codec_id) == codecs.end()) {
+            WARN("%s: codec extensions for unknown codec %d ignored", file.c_str(), ext->codec_id);
+            continue;
+        }
+        codec_exts[ext->codec_id] = ext;
+        DBG("codec %d: extensions loaded (%u bytes)", ext->codec_id, ext->size);
+    }
+}
+
+std::shared_ptr<AmRelayConverter> AmPlugIn::openRelayConverter(const string &src_name, unsigned int src_rate,
+                                                               const string &src_fmtp, const string &dst_name,
+                                                               unsigned int dst_rate, const string &dst_fmtp,
+                                                               unsigned char dst_payload) const
+{
+    // the sender's codec first, then the receiver's
+    for (const amci_codec_ext_t *ext : { payloadCodecExt(src_name, src_rate), payloadCodecExt(dst_name, dst_rate) }) {
+        if (!AMCI_CODEC_EXT_HAS(ext, relay_conv_open) || !AMCI_CODEC_EXT_HAS(ext, relay_conv))
+            continue;
+        void *state = ext->relay_conv_open(src_name.c_str(), (int)src_rate, src_fmtp.c_str(), dst_name.c_str(),
+                                           (int)dst_rate, dst_fmtp.c_str());
+        if (state)
+            return std::make_shared<AmRelayConverter>(ext, state, dst_payload);
+    }
+    return nullptr;
+}
+
+AmRelayConverter::AmRelayConverter(const amci_codec_ext_t *ext, void *state, unsigned char dst_payload)
+    : ext(ext)
+    , state(state)
+    , dst_payload(dst_payload)
+{
+}
+
+AmRelayConverter::~AmRelayConverter()
+{
+    if (AMCI_CODEC_EXT_HAS(ext, relay_conv_close))
+        ext->relay_conv_close(state);
+}
+
+int AmRelayConverter::convert(const unsigned char *in, unsigned int in_len, unsigned char *out, unsigned int out_len,
+                              bool &marker)
+{
+    int m  = marker ? 1 : 0;
+    int n  = ext->relay_conv(state, in, in_len, out, out_len, &m);
+    marker = m != 0;
+    return n;
+}
+
+const amci_codec_ext_t *AmPlugIn::codecExt(int codec_id) const
+{
+    auto it = codec_exts.find(codec_id);
+    return it == codec_exts.end() ? nullptr : it->second;
+}
+
+const amci_codec_ext_t *AmPlugIn::payloadCodecExt(const string &encoding_name, unsigned int rate) const
+{
+    for (const auto &p : payloads) {
+        const amci_payload_t *pl = p.second;
+        if (pl->advertised_sample_rate == (int)rate && !strcasecmp(pl->name, encoding_name.c_str()))
+            return codecExt(pl->codec_id);
+    }
+    return nullptr;
+}
+
+string AmPlugIn::effectiveFmtp(const amci_codec_ext_t *ext, const string &local_fmtp, const string &remote_fmtp)
+{
+    if (AMCI_CODEC_EXT_HAS(ext, fmtp_effective)) {
+        char buf[1024];
+        int  n = ext->fmtp_effective(local_fmtp.c_str(), remote_fmtp.c_str(), buf, sizeof(buf));
+        if (n >= 0 && n < (int)sizeof(buf))
+            return string(buf, n);
+    }
+    return remote_fmtp.empty() ? local_fmtp : remote_fmtp;
 }
 
 int AmPlugIn::addCodec(amci_codec_t *c)

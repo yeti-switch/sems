@@ -91,6 +91,8 @@ class AmRtpPacket {
     unsigned int   ssrc;
     unsigned char  version;
     bool           relayed;
+    /** relay with conversion: the payload type to send it with (-1: the relay map's) */
+    int relay_payload;
 
     struct sockaddr_storage saddr;
     struct sockaddr_storage laddr;
@@ -123,7 +125,10 @@ class AmRtpPacket {
     /*void update_receiver_stats(RtcpBidirectionalStat &stats);
     void update_sender_stats(RtcpBidirectionalStat &stats);*/
 
-    unsigned int   getDataSize() const { return d_size; }
+    unsigned int getDataSize() const { return d_size; }
+    /** replaces the payload (RTP padding is dropped) and sets the marker bit;
+     *  false if it does not fit the buffer */
+    bool           replacePayload(const unsigned char *data, unsigned int size, bool marker);
     unsigned char *getData();
 
     unsigned int   getBufferSize() const { return b_size; }

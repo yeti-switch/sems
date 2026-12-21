@@ -387,6 +387,34 @@ struct SdpExtMap {
     bool operator==(const SdpExtMap &other) const;
 };
 
+/** \brief b=<bwtype>:<bandwidth> line in SDP (RFC 4566 5.8, RFC 3556) */
+struct SdpBandwidth {
+    string        type;  // AS, CT, RS, RR, TIAS, X-...
+    unsigned long value; // kbit/s for AS and CT, bit/s for RS, RR and TIAS
+
+    SdpBandwidth()
+        : value(0)
+    {
+    }
+    SdpBandwidth(const string &type, unsigned long value)
+        : type(type)
+        , value(value)
+    {
+    }
+
+    string print() const; // "b=<type>:<value>\r\n"
+    bool   operator==(const SdpBandwidth &other) const { return type == other.type && value == other.value; }
+
+    // parse "<type>:<value>"; false if it is not a b= line
+    static bool parse(const string &line, SdpBandwidth &out);
+    // value of the first line of this type (bwtype compared case-insensitively), -1 if none
+    static long get(const std::vector<SdpBandwidth> &lines, const string &type);
+    // replace the value of the first line of this type, or append one
+    static void set(std::vector<SdpBandwidth> &lines, const string &type, unsigned long value);
+    // remove all lines of this type
+    static void remove(std::vector<SdpBandwidth> &lines, const string &type);
+};
+
 /** \brief m=... line in SDP */
 struct SdpMedia {
     enum Direction { DirBoth = 0, DirActive = 1, DirPassive = 2, DirUndefined = 3 };
@@ -434,6 +462,11 @@ struct SdpMedia {
     std::vector<SdpAttribute> attributes; // unknown attributes
 
     std::vector<SdpExtMap> extmaps; // a=extmap: (RFC 8285)
+
+    std::vector<SdpBandwidth> bandwidths; // b= (media level)
+
+    long getBandwidth(const string &type) const { return SdpBandwidth::get(bandwidths, type); }
+    void setBandwidth(const string &type, unsigned long value) { SdpBandwidth::set(bandwidths, type, value); }
 
     bool operator==(const SdpMedia &other) const;
 
@@ -530,6 +563,7 @@ class AmSdp {
     std::vector<SdpAttribute> attributes; // unknown session level attributes
     std::vector<SdpGroup>     groups;     // a=group
     std::vector<SdpExtMap>    extmaps;    // a=extmap (RFC 8285), session level
+    std::vector<SdpBandwidth> bandwidths; // b= (session level)
 
     bool send;
     bool recv;

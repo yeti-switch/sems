@@ -99,6 +99,20 @@ class AmRtpAudio : public AmRtpStream, public AmAudio, public AmPLCBuffer {
 
     bool use_default_plc;
 
+    /** optional extensions of the current codec (amci_codec_ext_t), or NULL */
+    const struct amci_codec_ext_t *codec_ext = nullptr;
+    void                           updateCodecExt();
+
+    /** rtp_stats.rtcp_app_seq, rtcp_app_cmr_seq and rtcp_rr_recv already given to the codec */
+    uint32_t rtcp_app_seen     = 0;
+    uint32_t rtcp_app_cmr_seen = 0;
+    uint32_t rtcp_rr_seen      = 0;
+
+    /** end (RTP time at the playout rate) of the payloads received: an
+        overlap with the next one means redundancy */
+    u_int32_t rx_end       = 0;
+    bool      rx_end_valid = false;
+
     unsigned long long last_check;
     bool               last_check_i;
     bool               send_int;
