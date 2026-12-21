@@ -45,11 +45,13 @@ using std::multiset;
 #define WSOLA_START_OFF  10 * sample_rate / 1000
 #define WSOLA_SCALED_WIN 50
 
-// the maximum packet size that will be processed (80ms)
-#define MAX_PACKET_SAMPLES 80 * SYSTEM_SAMPLECLOCK_RATE / 1000
+// the maximum packet size that will be processed (80ms); the buffers are sized
+// for the highest codec rate: a stream's rate may be above SYSTEM_SAMPLECLOCK_RATE
+// (TEMPLATE_SEG of a 48 kHz stream, 480 samples, overflowed a merge_buf of 320)
+#define MAX_PACKET_SAMPLES 80 * AMCI_MAX_CODEC_SAMPLE_RATE / 1000
 // search segments of size TEMPLATE_SEG samples (10 ms)
 #define TEMPLATE_SEG        10 * sample_rate / 1000
-#define STATIC_TEMPLATE_SEG 10 * SYSTEM_SAMPLECLOCK_RATE / 1000
+#define STATIC_TEMPLATE_SEG 10 * AMCI_MAX_CODEC_SAMPLE_RATE / 1000
 
 // Maximum value: AUDIO_BUFFER_SIZE / 2
 // Note: plc result get stored in our back buffer
@@ -77,6 +79,16 @@ class AmPlayoutBuffer {
     /** the recv_offset initialized ?  */
     bool recv_offset_i;
 
+    /** the codec's PLC limit in ms (amci_codec_ext_t::plc_max_ms); 0: PLC_MAX_SAMPLES */
+    unsigned int plc_max_ms;
+    unsigned int plcMaxSamples() const
+    {
+        if (!plc_max_ms)
+            return PLC_MAX_SAMPLES;
+        unsigned int s = plc_max_ms * sample_rate / 1000;
+        return s < AUDIO_BUFFER_SIZE ? s : AUDIO_BUFFER_SIZE;
+    }
+
     void buffer_put(unsigned int ts, ShortSample *buf, unsigned int len);
     void buffer_get(unsigned int ts, ShortSample *buf, unsigned int len);
 
@@ -92,6 +104,20 @@ class AmPlayoutBuffer {
     virtual u_int32_t read(u_int32_t ts, int16_t *buf, u_int32_t len);
 
     void clearLastTs() { last_ts_i = false; }
+
+    /** let the codec's PLC fill gaps of up to ms (e.g. comfort noise between
+     *  DTX SID updates), also before a talk spurt; 0: the default limit */
+    void setPlcMaxMs(unsigned int ms) { plc_max_ms = ms; }
+
+    /** keep at least this much delay (samples; the adaptive buffer):
+     *  payloads that repeat earlier frames (redundancy, RFC 2198, RFC 4867)
+     *  fill a lost packet's audio only if it is still to be played when they
+     *  come */
+    void      setMinDelay(u_int32_t samples) { min_delay = samples; }
+    u_int32_t getMinDelay() const { return min_delay; }
+
+  protected:
+    u_int32_t min_delay = 0;
 };
 
 /** \brief adaptive playout buffer */

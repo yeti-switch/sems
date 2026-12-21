@@ -248,6 +248,43 @@ int AmRtpPacket::rtcp_parse_update_stats(RtcpBidirectionalStat &stats)
 
             break;
 
+        case RtcpCommonHeader::RTCP_APP:
+        {
+            /* 3GPP TS 26.114 10.2.1: subtype 0, name "3GM7", the requests
+             * (one or two octets each, a 4-bit ID first) as
+             * application-dependent data. They are kept as they are, for the
+             * codec (AmRtpAudio) or to relay them
+             * (AmRtpStream::onRtcpAppReceived()), and the codec mode request
+             * (ID 3: ID | CMR) separately. Redundancy (ID 1) and EVS primary
+             * to AMR-WB IO switching (ID 7) requests are two octets, the
+             * others up to ID 10 one; an unknown ID ends the list. */
+            p = r + sizeof(RtcpCommonHeader);
+            if (h.count != 0 || chunk_end - p < 4 || memcmp(p, "3GM7", 4))
+                break;
+            size_t n = static_cast<size_t>(chunk_end - (p + 4));
+            if (n > RTCP_APP_MAX_REQUESTS)
+                n = RTCP_APP_MAX_REQUESTS;
+            AmLock l(stats);
+            memcpy(stats.rtcp_app_data, p + 4, n);
+            stats.rtcp_app_len = static_cast<unsigned int>(n);
+            stats.rtcp_app_seq++;
+            RTCP_DBG("RTCP: APP 3GM7 with %zu octets of requests", n);
+            for (p += 4; p < chunk_end; p++) {
+                unsigned id = *p >> 4;
+                if (id == 1 || id == 7) {
+                    p++;
+                    continue;
+                }
+                if (id == 3) {
+                    stats.rtcp_app_cmr = *p & 0x0f;
+                    stats.rtcp_app_cmr_seq++;
+                    continue;
+                }
+                if (id > 10)
+                    break;
+            }
+        } break;
+
         default: DBG3("RTCP: skip parsing unsupported payload type: %d", h.pt);
         } // switch(h.pt)
 
@@ -359,11 +396,15 @@ int AmRtpPacket::process_receiver_report(RtcpReceiverReportHeader &rr, RtcpBidir
 
         if (rtt > 0) {
             stats.rtt.update(rtt);
+            stats.rtcp_rtt_last = static_cast<uint32_t>(rtt);
         }
     }
 
     stats.tx.loss = (rr.total_lost_2 << 16) | (rr.total_lost_1 << 8) | rr.total_lost_0;
     DBG3("stats.tx.loss: %u", stats.tx.loss);
+
+    stats.rtcp_remote_fraction_lost = rr.fract_lost;
+    stats.rtcp_remote_jitter_last   = ntohl(rr.jitter);
 
     if (rr.jitter) {
         stats.rtcp_remote_jitter.update(ntohl(rr.jitter));

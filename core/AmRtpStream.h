@@ -335,6 +335,22 @@ class AmRtpStream : public AmObject
     /** force packet buffering after relay */
     bool force_buffering;
 
+    /* RTCP-APP requests (3GPP TS 26.114 10.2.1, name "3GM7") to send with
+       the next RTCP packet; see queueRtcpApp() */
+    AmMutex                   rtcp_app_mut;
+    unsigned char             rtcp_app_out[RTCP_APP_MAX_REQUESTS];
+    std::atomic<unsigned int> rtcp_app_out_len{ 0 };
+    unsigned long long        last_rtcp_send_system_ts = 0;
+    /** the request types the remote accepts (a=3gpp_mtsi_app_adapt, TS
+        26.114 10.2.3), "" if none */
+    string remote_app_adapt;
+    /** the remote SDP has b=RS:0 and b=RR:0: no RTCP (RFC 3556, TS 26.114 7.3.1) */
+    bool rtcp_off = false;
+    /** steady clock (ms) of the last RTP packet relayed out through this stream */
+    std::atomic<long long> last_relay_out_ms{ 0 };
+    /** rtp_stats.rtcp_app_seq already looked at by onRtcpAppReceived() */
+    uint32_t rtcp_app_fwd_seen = 0;
+
     /** Session owning this stream */
     AmSession *session;
 
@@ -446,7 +462,10 @@ class AmRtpStream : public AmObject
 
     int send_udptl(unsigned int ts, unsigned char *buffer, unsigned int size);
 
-    int send(unsigned int ts, unsigned char *buffer, unsigned int size);
+    /** marker: the RTP marker bit; ts_back: the payload starts that many
+        samples before ts (redundant frames ahead of the new ones, RFC 4867
+        4.1), its RTP timestamp is that much earlier */
+    int send(unsigned int ts, unsigned char *buffer, unsigned int size, bool marker = false, unsigned int ts_back = 0);
 
     int compile_and_send(const int payload, bool marker, unsigned int ts, unsigned char *buffer, unsigned int size);
 
@@ -462,6 +481,22 @@ class AmRtpStream : public AmObject
     void flushReceiveBuffer();
 
     void processRtcpTimers(unsigned long long system_ts, unsigned int user_ts);
+
+    /** RTCP-APP requests (3GPP TS 26.114 10.2.1, name "3GM7", one or two
+        octets each) to send: they go out with the next RTCP compound packet,
+        which is sent early for them, 1 s after the previous one at the
+        soonest. With only_accepted, request types the remote did not list in
+        its a=3gpp_mtsi_app_adapt are left out. Thread-safe. */
+    void queueRtcpApp(const unsigned char *requests, unsigned int len, bool only_accepted = false);
+    /** After an RTCP packet was parsed into rtp_stats (receiver thread): new
+        RTCP-APP requests go on to the other leg while this stream relays the
+        other leg's RTP to the requesting peer (the requests are for that
+        encoder). When it transcodes, the codec takes them (AmRtpAudio). */
+    void onRtcpAppReceived();
+    /** keeps the request types listed in names (a=3gpp_mtsi_app_adapt
+        syntax); returns the octets written to out (at most RTCP_APP_MAX_REQUESTS) */
+    static unsigned int filterRtcpAppRequests(const unsigned char *in, unsigned int len, const string &names,
+                                              unsigned char *out);
 
     /** ping the remote side, to open NATs and enable symmetric RTP */
     virtual int ping(unsigned long long ts)
