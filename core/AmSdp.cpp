@@ -106,6 +106,62 @@ string SdpConnection::debugPrint() const
     return addr_t_2_str(addrType) + " " + address;
 }
 
+string SdpBandwidth::print() const
+{
+    return "b=" + type + ":" + std::to_string(value) + "\r\n";
+}
+
+bool SdpBandwidth::parse(const string &line, SdpBandwidth &out)
+{
+    // RFC 4566: bandwidth-fields = "b=" bwtype ":" bandwidth; bwtype = token, bandwidth = 1*DIGIT
+    size_t colon = line.find(':');
+    if (colon == string::npos || colon == 0 || colon + 1 >= line.size())
+        return false;
+    string type = line.substr(0, colon);
+    string val  = line.substr(colon + 1);
+    while (!val.empty() && (val.back() == ' ' || val.back() == '\t'))
+        val.pop_back();
+    if (val.empty() || val.size() > 18)
+        return false;
+    for (char ch : type)
+        if (ch <= ' ' || ch >= 127)
+            return false;
+    unsigned long v = 0;
+    for (char ch : val) {
+        if (ch < '0' || ch > '9')
+            return false;
+        v = v * 10 + static_cast<unsigned long>(ch - '0');
+    }
+    out.type  = type;
+    out.value = v;
+    return true;
+}
+
+long SdpBandwidth::get(const std::vector<SdpBandwidth> &lines, const string &type)
+{
+    for (const auto &b : lines)
+        if (strcasecmp(b.type.c_str(), type.c_str()) == 0)
+            return static_cast<long>(b.value);
+    return -1;
+}
+
+void SdpBandwidth::set(std::vector<SdpBandwidth> &lines, const string &type, unsigned long value)
+{
+    for (auto &b : lines)
+        if (strcasecmp(b.type.c_str(), type.c_str()) == 0) {
+            b.value = value;
+            return;
+        }
+    lines.emplace_back(type, value);
+}
+
+void SdpBandwidth::remove(std::vector<SdpBandwidth> &lines, const string &type)
+{
+    lines.erase(std::remove_if(lines.begin(), lines.end(),
+                               [&](const SdpBandwidth &b) { return strcasecmp(b.type.c_str(), type.c_str()) == 0; }),
+                lines.end());
+}
+
 string SdpMedia::debugPrint() const
 {
     string payload_list;
@@ -346,7 +402,7 @@ bool SdpMedia::operator==(const SdpMedia &other) const
 
     return type == other.type && port == other.port && nports == other.nports && transport == other.transport &&
            conn == other.conn && dir == other.dir && send == other.send && recv == other.recv && mid == other.mid &&
-           extmaps == other.extmaps;
+           extmaps == other.extmaps && bandwidths == other.bandwidths;
 }
 
 //
@@ -447,6 +503,7 @@ AmSdp::AmSdp(const AmSdp &p_sdp_msg)
     , attributes(p_sdp_msg.attributes)
     , groups(p_sdp_msg.groups)
     , extmaps(p_sdp_msg.extmaps)
+    , bandwidths(p_sdp_msg.bandwidths)
     , send(p_sdp_msg.send)
     , recv(p_sdp_msg.recv)
     , media(p_sdp_msg.media)
@@ -628,6 +685,9 @@ void AmSdp::print(string &body) const
         out_buf += conn.address + "\r\n";
     }
 
+    for (const auto &b : bandwidths)
+        out_buf += b.print();
+
     out_buf += "t=0 0\r\n";
 
     if (ice_lite)
@@ -692,6 +752,10 @@ void AmSdp::print(string &body) const
 
         if (!media_it->conn.address.empty())
             out_buf += "\r\nc=IN " + addr_t_2_str(media_it->conn.addrType) + " " + media_it->conn.address;
+
+        // b= lines (RFC 4566 5.8): after c=, before the attributes
+        for (const auto &b : media_it->bandwidths)
+            out_buf += "\r\nb=" + b.type + ":" + std::to_string(b.value);
 
         if (media_it->rtcp_port)
             out_buf += "\r\na=rtcp:" + int2str(media_it->rtcp_port);
@@ -860,7 +924,7 @@ bool AmSdp::operator==(const AmSdp &other) const
 
     return version == other.version && origin == other.origin && sessionName == other.sessionName && uri == other.uri &&
            conn == other.conn && ice_lite == other.ice_lite && use_bundle == other.use_bundle &&
-           groups == other.groups && extmaps == other.extmaps;
+           groups == other.groups && extmaps == other.extmaps && bandwidths == other.bandwidths;
 }
 
 void AmSdp::clear()
@@ -873,6 +937,7 @@ void AmSdp::clear()
     attributes.clear();
     groups.clear();
     extmaps.clear();
+    bandwidths.clear();
     use_bundle = false;
     ice_lite   = false;
     media.clear();
@@ -1010,10 +1075,22 @@ static bool parse_sdp_line_ex(AmSdp *sdp_msg, char *&s)
                 }
                 s = next;
             } break;
+            case 'b':
+            {
+                s    = is_eql_next(s);
+                next = skip_till_next_line(s, line_len);
+                SdpBandwidth bw;
+                if (SdpBandwidth::parse(string(s, line_len), bw))
+                    sdp_msg->bandwidths.push_back(bw);
+                else
+                    DBG("parse_sdp_line: ignoring b=%.*s", static_cast<int>(line_len), s);
+                s     = next;
+                state = SDP_DESCR;
+                break;
+            }
             case 'i':
             case 'e':
             case 'p':
-            case 'b':
             case 't':
             case 'k':
                 s     = is_eql_next(s);
@@ -1076,10 +1153,18 @@ static bool parse_sdp_line_ex(AmSdp *sdp_msg, char *&s)
                 state = SDP_MEDIA;
                 break;
             case 'b':
-                s     = is_eql_next(s);
-                s     = skip_till_next_line(s, line_len);
+            {
+                s    = is_eql_next(s);
+                next = skip_till_next_line(s, line_len);
+                SdpBandwidth bw;
+                if (!sdp_msg->media.empty() && SdpBandwidth::parse(string(s, line_len), bw))
+                    sdp_msg->media.back().bandwidths.push_back(bw);
+                else
+                    DBG("parse_sdp_line: ignoring media b=%.*s", static_cast<int>(line_len), s);
+                s     = next;
                 state = SDP_MEDIA;
                 break;
+            }
             case 'k':
                 s     = is_eql_next(s);
                 s     = skip_till_next_line(s, line_len);
