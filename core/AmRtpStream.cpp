@@ -688,6 +688,10 @@ void AmRtpStream::bufferPacket(AmRtpPacket *p)
 
             if (NULL != relay_stream) // packet is not dtmf or relay dtmf is not filtered
             {
+                if (!relay_raw && has_relay_converters && !convertForRelay(p)) {
+                    p->release(); // nothing the receiving leg can take (e.g. a frame type it lacks)
+                    return;
+                }
                 relay_stream->relay(p);
                 if (force_buffering && p->relayed) {
                     receive_mut.lock();
@@ -945,7 +949,7 @@ void AmRtpStream::relay(AmRtpPacket *p)
         if (!relay_transparent_ssrc)
             hdr->ssrc = htonl(l_ssrc);
 
-        hdr->pt = relay_map.get(hdr->pt);
+        hdr->pt = p->relay_payload >= 0 ? static_cast<unsigned char>(p->relay_payload) : relay_map.get(hdr->pt);
 
         p->timestamp = get_adjusted_ts(p->timestamp);
         hdr->ts      = htonl(p->timestamp);
@@ -1268,6 +1272,34 @@ void AmRtpStream::setRelayStream(AmRtpStream *stream)
 void AmRtpStream::setRelayPayloads(const PayloadMask &_relay_payloads)
 {
     relay_payloads = _relay_payloads;
+}
+
+void AmRtpStream::setRelayConverters(const PayloadRelayConverters &conv)
+{
+    AmLock l(relay_converters_mut);
+    relay_converters     = conv;
+    has_relay_converters = !relay_converters.empty();
+    if (!conv.empty())
+        CLASS_DBG("relay with conversion for %zu payload type(s)", conv.size());
+}
+
+bool AmRtpStream::convertForRelay(AmRtpPacket *p)
+{
+    std::shared_ptr<AmRelayConverter> conv;
+    {
+        AmLock l(relay_converters_mut);
+        auto   it = relay_converters.find(p->payload);
+        if (it == relay_converters.end())
+            return true;
+        conv = it->second;
+    }
+    unsigned char out[RTP_PACKET_BUF_SIZE];
+    bool          marker = p->marker;
+    int           n      = conv->convert(p->getData(), p->getDataSize(), out, sizeof(out), marker);
+    if (n <= 0 || !p->replacePayload(out, static_cast<unsigned int>(n), marker))
+        return false;
+    p->relay_payload = conv->dstPayload();
+    return true;
 }
 
 void AmRtpStream::setRelayPayloadMap(const PayloadRelayMap &_relay_map)

@@ -316,14 +316,15 @@ struct amci_codec_t {
  * (AMCI_CODEC_EXT_HAS()). New members are only ever appended, so plug-ins
  * built against an older amci.h keep working, and amci_codec_t keeps its
  * layout. Every member may be NULL or 0. Version 1 of the table had the
- * members up to fmtp_effective; version 2 appended the rest.
+ * members up to fmtp_effective, version 2 those up to rx_ts; version 3
+ * appended the relay converter.
  *
  * The format parameters a codec with an entry is initialised with
  * (amci_codec_init_t) also carry "channels=<n>" when the a=rtpmap of its
  * payload type has n > 1 channels, and "maxptime=<ms>" from the remote's
  * a=maxptime.
  */
-#define AMCI_CODEC_EXT_VERSION 2
+#define AMCI_CODEC_EXT_VERSION 3
 #define AMCI_CODEC_EXT_EXPORT  "amci_codec_ext"
 
 /** May RTP of a stream whose sender declared sender_fmtp be passed unchanged
@@ -381,6 +382,22 @@ typedef unsigned int (*amci_codec_ts_back_t)(long h_codec);
  *  before its decode function: repeated (redundant) frames are known by their
  *  time, and a gap before the payload can be concealed first. */
 typedef void (*amci_codec_rx_ts_t)(long h_codec, unsigned int rtp_ts);
+/** Relay with conversion: a stream relayed between two legs whose payload
+ *  formats differ but carry the same coded frames (e.g. EVS in AMR-WB IO mode,
+ *  3GPP TS 26.445 A.2, and AMR-WB, RFC 4867), each RTP payload rewritten instead
+ *  of decoded and encoded again. relay_conv_open(): a converter for one
+ *  direction, from the sender's payload src_name/src_rate with the format
+ *  parameters its leg negotiated (src_fmtp) to the receiver's dst_name/dst_rate
+ *  (dst_fmtp); returns its state, or NULL: no conversion between these (the
+ *  stream is transcoded). SEMS asks the sender's codec first, then the
+ *  receiver's. */
+typedef void *(*amci_relay_conv_open_t)(const char *src_name, int src_rate, const char *src_fmtp, const char *dst_name,
+                                        int dst_rate, const char *dst_fmtp);
+/** Converts one RTP payload. *marker: the RTP marker bit, in and out.
+ *  Returns the new payload length; 0: drop the packet; < 0: error (dropped). */
+typedef int (*amci_relay_conv_t)(void *state, const unsigned char *in, unsigned int in_len, unsigned char *out,
+                                 unsigned int out_len, int *marker);
+typedef void (*amci_relay_conv_close_t)(void *state);
 
 struct amci_codec_ext_t {
     unsigned int size;     /**< sizeof(struct amci_codec_ext_t) of the plug-in */
@@ -409,6 +426,11 @@ struct amci_codec_ext_t {
     amci_codec_rtcp_report_t  rtcp_report;
     amci_codec_ts_back_t      tx_ts_back;
     amci_codec_rx_ts_t        rx_ts;
+
+    /* version 3: relay with conversion */
+    amci_relay_conv_open_t  relay_conv_open;
+    amci_relay_conv_t       relay_conv;
+    amci_relay_conv_close_t relay_conv_close;
 };
 
 /** Does the extension table entry ext have the member m (and is it set)? */

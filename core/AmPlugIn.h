@@ -34,6 +34,7 @@
 #include "sip/wheeltimer.h"
 
 #include <string>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 #include <set>
@@ -54,6 +55,7 @@ struct SdpPayload;
 struct amci_exports_t;
 struct amci_codec_t;
 struct amci_codec_ext_t;
+class AmRelayConverter;
 struct amci_payload_t;
 struct amci_inoutfmt_t;
 struct amci_subtype_t;
@@ -147,6 +149,14 @@ class AmPlugIn : public AmPayloadProvider {
     /** Extensions of the codec of a payload known by encoding name and clock
      *  rate, or NULL. */
     const amci_codec_ext_t *payloadCodecExt(const string &encoding_name, unsigned int rate) const;
+    /** A converter that relays the payload src (with the format parameters its
+     *  leg negotiated, src_fmtp) as the payload dst (dst_fmtp) without decoding:
+     *  amci_codec_ext_t::relay_conv_open() of the sender's codec, else of the
+     *  receiver's; nullptr if neither converts. */
+    std::shared_ptr<AmRelayConverter> openRelayConverter(const string &src_name, unsigned int src_rate,
+                                                         const string &src_fmtp, const string &dst_name,
+                                                         unsigned int dst_rate, const string &dst_fmtp,
+                                                         unsigned char dst_payload) const;
     /** The format parameters a codec works with, from the local and the
      *  remote fmtp of its leg: amci_codec_ext_t::fmtp_effective(), else the
      *  remote's, else the local ones. */

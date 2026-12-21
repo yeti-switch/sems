@@ -66,6 +66,7 @@ AmRtpPacket::AmRtpPacket()
     : data_offset(0)
     , pending_ext_count(0)
 {
+    relay_payload = -1;
 }
 
 AmRtpPacket::~AmRtpPacket()
@@ -99,8 +100,23 @@ bool AmRtpPacket::isRtcp()
     return IS_RTCP_PAYLOAD(hdr->pt);
 }
 
+bool AmRtpPacket::replacePayload(const unsigned char *data, unsigned int size, bool m)
+{
+    if (data_offset + size > sizeof(buffer))
+        return false;
+    memmove(buffer + data_offset, data, size);
+    d_size         = size;
+    b_size         = data_offset + size;
+    rtp_hdr_t *hdr = (rtp_hdr_t *)buffer;
+    hdr->p         = 0;
+    hdr->m         = m ? 1 : 0;
+    marker         = m;
+    return true;
+}
+
 int AmRtpPacket::rtp_parse(AmObject *caller)
 {
+    relay_payload = -1;
     assert(buffer);
     assert(b_size);
 

@@ -27,6 +27,7 @@
  */
 
 #include "AmPlugIn.h"
+#include "AmRelayConverter.h"
 #include "AmApi.h"
 #include "AmSdp.h"
 #include "RTPParameters.h"
@@ -746,6 +747,45 @@ void AmPlugIn::loadCodecExt(void *h_dl, const string &file)
         codec_exts[ext->codec_id] = ext;
         DBG("codec %d: extensions loaded (%u bytes)", ext->codec_id, ext->size);
     }
+}
+
+std::shared_ptr<AmRelayConverter> AmPlugIn::openRelayConverter(const string &src_name, unsigned int src_rate,
+                                                               const string &src_fmtp, const string &dst_name,
+                                                               unsigned int dst_rate, const string &dst_fmtp,
+                                                               unsigned char dst_payload) const
+{
+    // the sender's codec first, then the receiver's
+    for (const amci_codec_ext_t *ext : { payloadCodecExt(src_name, src_rate), payloadCodecExt(dst_name, dst_rate) }) {
+        if (!AMCI_CODEC_EXT_HAS(ext, relay_conv_open) || !AMCI_CODEC_EXT_HAS(ext, relay_conv))
+            continue;
+        void *state = ext->relay_conv_open(src_name.c_str(), (int)src_rate, src_fmtp.c_str(), dst_name.c_str(),
+                                           (int)dst_rate, dst_fmtp.c_str());
+        if (state)
+            return std::make_shared<AmRelayConverter>(ext, state, dst_payload);
+    }
+    return nullptr;
+}
+
+AmRelayConverter::AmRelayConverter(const amci_codec_ext_t *ext, void *state, unsigned char dst_payload)
+    : ext(ext)
+    , state(state)
+    , dst_payload(dst_payload)
+{
+}
+
+AmRelayConverter::~AmRelayConverter()
+{
+    if (AMCI_CODEC_EXT_HAS(ext, relay_conv_close))
+        ext->relay_conv_close(state);
+}
+
+int AmRelayConverter::convert(const unsigned char *in, unsigned int in_len, unsigned char *out, unsigned int out_len,
+                              bool &marker)
+{
+    int m  = marker ? 1 : 0;
+    int n  = ext->relay_conv(state, in, in_len, out, out_len, &m);
+    marker = m != 0;
+    return n;
 }
 
 const amci_codec_ext_t *AmPlugIn::codecExt(int codec_id) const

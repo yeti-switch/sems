@@ -31,6 +31,7 @@
 #include "AmThread.h"
 #include "SampleArray.h"
 #include "AmRtpPacket.h"
+#include "AmRelayConverter.h"
 #include "rtcp/RtcpStat.h"
 #include "AmEvent.h"
 #include "AmMediaEvents.h"
@@ -369,8 +370,13 @@ class AmRtpStream : public AmObject
     void getSdp(SdpMedia & m);
 
 
-    PayloadMask     relay_payloads;
-    PayloadRelayMap relay_map;
+    PayloadMask            relay_payloads;
+    PayloadRelayMap        relay_map;
+    PayloadRelayConverters relay_converters;
+    std::atomic<bool>      has_relay_converters{ false };
+    AmMutex                relay_converters_mut;
+    /** rewrites p for the relay; false: drop it */
+    bool convertForRelay(AmRtpPacket * p);
 
     /** set to true if any data received */
     bool active;
@@ -686,6 +692,9 @@ class AmRtpStream : public AmObject
     /** set relay payloads for  RTP relaying */
     void setRelayPayloads(const PayloadMask &_relay_payloads);
     void setRelayPayloadMap(const PayloadRelayMap &relay_map);
+    /** relay with conversion: per sender payload type, a converter to the receiving
+     *  leg's payload (set on the stream that receives the packets) */
+    void setRelayConverters(const PayloadRelayConverters &conv);
 
     /** ensable RTP relaying through relay stream */
     void enableRtpRelay();

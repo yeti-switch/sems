@@ -4,6 +4,7 @@
 #include "AmAudio.h"
 #include "AmRtpStream.h"
 #include "AmRtpAudio.h"
+#include "AmRelayConverter.h"
 #include "AmMediaProcessor.h"
 #include "AmDtmfDetector.h"
 
@@ -38,6 +39,11 @@ class B2BMediaStatistics {
 class RelayController {
   public:
     virtual void computeRelayMask(const SdpMedia &m, bool &enable, PayloadMask &mask, PayloadRelayMap &map) = 0;
+    /** converters for payloads computeRelayMask() relays between different payload
+     *  formats (relay with conversion, amci_codec_ext_t::relay_conv_open): cleared before
+     *  computeRelayMask() runs, read after it */
+    virtual void clearRelayConverters() {}
+    virtual void getRelayConverters(PayloadRelayConverters &conv) { conv.clear(); }
     virtual ~RelayController() {}
 };
 
@@ -92,12 +98,13 @@ class StreamData {
 
     /** RTP relay (temporarily) paused?
      * relay stream may still be set up and updated */
-    bool            relay_paused;
-    bool            relay_enabled;
-    std::string     relay_address;
-    int             relay_port;
-    PayloadMask     relay_mask;
-    PayloadRelayMap relay_map;
+    bool                   relay_paused;
+    bool                   relay_enabled;
+    std::string            relay_address;
+    int                    relay_port;
+    PayloadMask            relay_mask;
+    PayloadRelayMap        relay_map;
+    PayloadRelayConverters relay_converters;
 
     bool muted;
     // for performance monitoring
