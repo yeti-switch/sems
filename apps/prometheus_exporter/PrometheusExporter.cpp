@@ -2,6 +2,7 @@
 #include "prometheus_exporter_cfg.h"
 #include "AmStatistics.h"
 #include "sip/wheeltimer.h"
+#include "PrometheusFormat.h"
 
 #define MOD_NAME "prometheus_exporter"
 
@@ -110,17 +111,6 @@ PrometheusExporter::~PrometheusExporter()
         event_base_free(ev_base);
 }
 
-inline void serialize_label(evbuffer *buf, const map<string, string>::value_type &label, bool &begin)
-{
-    if (!begin) {
-        evbuffer_add_printf(buf, ", ");
-    } else {
-        begin = false;
-    }
-
-    evbuffer_add_printf(buf, "%s=\"%s\"", label.first.c_str(), label.second.c_str());
-}
-
 void PrometheusExporter::status_request_cb(struct evhttp_request *req)
 {
     struct evhttp_connection *conn = evhttp_request_get_connection(req);
@@ -147,51 +137,13 @@ void PrometheusExporter::status_request_cb(struct evhttp_request *req)
 
     evhttp_add_header(evhttp_request_get_output_headers(req), "Content-Type", "text/plain; version=0.0.4");
 
+    string out;
+    statistics::instance()->iterate_groups([this, &out](const std::string &name, StatCountersGroupsInterface &group) {
+        prometheus_serialize_group(out, prefix, name, group, statistics::instance()->getLabelsUnsafe());
+    });
+
     evbuffer *buf = evbuffer_new();
-    // auto now = wheeltimer::instance()->unix_ms_clock.get();
-
-    statistics::instance()->iterate_groups(
-        [this, /*&now,*/ buf](const std::string &name, StatCountersGroupsInterface &group) {
-            auto type = StatCountersGroupsInterface::type2str(group.getType());
-
-            evbuffer_add_printf(buf, "# TYPE %s_%s %s\n", prefix.c_str(), name.data(), type);
-            if (!group.getHelp().empty()) {
-                evbuffer_add_printf(buf, "# HELP %s_%s %s\n", prefix.c_str(), name.data(), group.getHelp().data());
-            }
-
-            group.iterate_counters([this, &name, /*&now,*/ buf](unsigned long long value,
-                                                                /*unsigned long long timet,*/
-                                                                const map<string, string> &counter_labels) {
-                // auto &timestamp = timet ? timet : now;
-                // bool &omit_timestamp = timet ? omit_update_timestamp : omit_now_timestamp;
-                auto &common_labels = statistics::instance()->getLabelsUnsafe();
-
-                if (common_labels.empty() && counter_labels.empty()) {
-                    // if(omit_timestamp) {
-                    evbuffer_add_printf(buf, "%s_%s %llu\n", prefix.c_str(), name.c_str(), value);
-                    /*} else {
-                        evbuffer_add_printf(buf, "%s_%s %llu %llu\n",
-                            prefix.c_str(), name.c_str(),
-                            value, timestamp);
-                    }*/
-                } else {
-                    evbuffer_add_printf(buf, "%s_%s{", prefix.c_str(), name.c_str());
-
-                    bool begin = true;
-                    for (const auto &l : common_labels)
-                        serialize_label(buf, l, begin);
-                    for (const auto &l : counter_labels)
-                        serialize_label(buf, l, begin);
-
-                    // if(omit_timestamp) {
-                    evbuffer_add_printf(buf, "} %llu\n", value);
-                    /*} else {
-                        evbuffer_add_printf(buf, "} %llu %llu\n",
-                            value, timestamp);
-                    }*/
-                }
-            });
-        });
+    evbuffer_add(buf, out.data(), out.size());
 
     evhttp_send_reply_start(req, HTTP_OK, "OK");
     evhttp_send_reply_chunk(req, buf);

@@ -55,7 +55,7 @@ struct IdentityValidatorMetricGroup : public StatCountersGroupsInterface {
         auto &labels   = trusted_certs.back().labels;
         labels["id"]   = id;
         labels["name"] = name;
-        labels["cn"]   = escape_prometheus_label(cn);
+        labels["cn"]   = cn;
 
         trusted_certs.back().value = value;
     }
