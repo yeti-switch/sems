@@ -1,7 +1,5 @@
 SET(sems_module_name core_unit)
 file(GLOB_RECURSE core_unit_SRCS *.cpp)
-# exporter output (1_prometheus_format_test.cpp): its serializer, without the module and its http server
-list(APPEND core_unit_SRCS ${CMAKE_SOURCE_DIR}/apps/prometheus_exporter/PrometheusFormat.cpp)
 SET(sems_module_libs BOTAN_bundled)
 
 SET(MODULE_VERSION "${SEMS_VERSION}")

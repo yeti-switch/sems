@@ -1,43 +1,62 @@
 #include "PrometheusFormat.h"
-#include "AmUtils.h"
+
+#include <cstring>
 
 using std::map;
 using std::string;
 
-static void serialize_labels(string &out, const map<string, string> &labels, bool &first)
+/* the label value up to its first NUL (as "%s" writes it), escaped as the text exposition format
+   requires: the runs without backslash, double-quote or line feed are added as they are, so most
+   values in one call */
+static void add_label_value(evbuffer *buf, const char *s)
 {
-    for (const auto &label : labels) {
-        if (!first)
-            out += ", ";
-        first = false;
+    while (*s) {
+        size_t len = strcspn(s, "\\\"\n");
+        if (len)
+            evbuffer_add(buf, s, len);
+        s += len;
 
-        out += label.first;
-        out += "=\"";
-        out += escape_prometheus_label(label.second);
-        out += '"';
+        switch (*s) {
+        case '\\': evbuffer_add(buf, "\\\\", 2); break;
+        case '"':  evbuffer_add(buf, "\\\"", 2); break;
+        case '\n': evbuffer_add(buf, "\\n", 2); break;
+        default:   return; /* end of the value */
+        }
+        s++;
     }
 }
 
-void prometheus_serialize_group(string &out, const string &prefix, const string &name,
+static void serialize_labels(evbuffer *buf, const map<string, string> &labels, bool &first)
+{
+    for (const auto &label : labels) {
+        if (!first)
+            evbuffer_add(buf, ", ", 2);
+        first = false;
+
+        evbuffer_add_printf(buf, "%s=\"", label.first.c_str());
+        add_label_value(buf, label.second.c_str());
+        evbuffer_add(buf, "\"", 1);
+    }
+}
+
+void prometheus_serialize_group(evbuffer *buf, const string &prefix, const string &name,
                                 StatCountersGroupsInterface &group, const map<string, string> &common_labels)
 {
-    const string metric = prefix + "_" + name;
-
-    out += "# TYPE " + metric + " " + StatCountersGroupsInterface::type2str(group.getType()) + "\n";
+    evbuffer_add_printf(buf, "# TYPE %s_%s %s\n", prefix.c_str(), name.c_str(),
+                        StatCountersGroupsInterface::type2str(group.getType()));
     if (!group.getHelp().empty())
-        out += "# HELP " + metric + " " + group.getHelp() + "\n";
+        evbuffer_add_printf(buf, "# HELP %s_%s %s\n", prefix.c_str(), name.c_str(), group.getHelp().c_str());
 
     group.iterate_counters([&](unsigned long long value, const map<string, string> &counter_labels) {
-        out += metric;
-        if (!common_labels.empty() || !counter_labels.empty()) {
-            bool first = true;
-            out += '{';
-            serialize_labels(out, common_labels, first);
-            serialize_labels(out, counter_labels, first);
-            out += '}';
+        if (common_labels.empty() && counter_labels.empty()) {
+            evbuffer_add_printf(buf, "%s_%s %llu\n", prefix.c_str(), name.c_str(), value);
+            return;
         }
-        out += ' ';
-        out += std::to_string(value);
-        out += '\n';
+
+        evbuffer_add_printf(buf, "%s_%s{", prefix.c_str(), name.c_str());
+        bool first = true;
+        serialize_labels(buf, common_labels, first);
+        serialize_labels(buf, counter_labels, first);
+        evbuffer_add_printf(buf, "} %llu\n", value);
     });
 }

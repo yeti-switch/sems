@@ -17,7 +17,7 @@ file(GLOB tester_SRCS "*.c*")
 add_executable(${SEMS_UT}
     ${tester_SRCS})
 set_property(TARGET ${SEMS_UT} PROPERTY ENABLE_EXPORTS ON)
-target_link_libraries(${SEMS_UT} libsems event ev GTest::gtest GTest::gtest_main)
+target_link_libraries(${SEMS_UT} libsems event event_pthreads ev GTest::gtest GTest::gtest_main)
 
 install(TARGETS ${SEMS_UT} RUNTIME DESTINATION ${SEMS_EXEC_PREFIX}/bin)
 

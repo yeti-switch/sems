@@ -1,11 +1,11 @@
 /*
- * Output of the prometheus_exporter module (apps/prometheus_exporter/PrometheusFormat.cpp):
- * the text exposition format of a metric family, label values escaped.
+ * Output of the module (PrometheusFormat.cpp): the text exposition format of a metric family,
+ * label values escaped.
  */
 #include <gtest/gtest.h>
 
 #include "AmStatistics.h"
-#include "apps/prometheus_exporter/PrometheusFormat.h"
+#include "../PrometheusFormat.h"
 
 #include <map>
 #include <string>
@@ -35,11 +35,21 @@ struct TestGroup : public StatCountersGroupsInterface {
     }
 };
 
+/* the buffer, filled by fill(), as a string */
+template <typename F> string serialized(F fill)
+{
+    evbuffer *buf = evbuffer_new();
+    fill(buf);
+    string out(evbuffer_get_length(buf), '\0');
+    evbuffer_copyout(buf, out.data(), out.size());
+    evbuffer_free(buf);
+    return out;
+}
+
 string serialize(StatCountersGroupsInterface &group, const map<string, string> &common_labels = {})
 {
-    string out;
-    prometheus_serialize_group(out, "sems", "core_test", group, common_labels);
-    return out;
+    return serialized(
+        [&](evbuffer *buf) { prometheus_serialize_group(buf, "sems", "core_test", group, common_labels); });
 }
 
 } // namespace
@@ -125,14 +135,15 @@ TEST(PrometheusFormat, SingleGroup)
                                 "sems_core_test 7\n");
 }
 
-/* output appended to what is already there */
+/* output appended to what the buffer already has */
 TEST(PrometheusFormat, Append)
 {
     TestGroup a(StatCountersGroupsInterface::Counter, { { 1, {} } });
     TestGroup b(StatCountersGroupsInterface::Gauge, { { 2, {} } });
-    string    out;
-    prometheus_serialize_group(out, "sems", "a", a, {});
-    prometheus_serialize_group(out, "yeti", "b", b, {});
+    string    out = serialized([&](evbuffer *buf) {
+        prometheus_serialize_group(buf, "sems", "a", a, {});
+        prometheus_serialize_group(buf, "yeti", "b", b, {});
+    });
     EXPECT_EQ(out, "# TYPE sems_a counter\n"
                    "sems_a 1\n"
                    "# TYPE yeti_b gauge\n"

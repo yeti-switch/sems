@@ -137,13 +137,10 @@ void PrometheusExporter::status_request_cb(struct evhttp_request *req)
 
     evhttp_add_header(evhttp_request_get_output_headers(req), "Content-Type", "text/plain; version=0.0.4");
 
-    string out;
-    statistics::instance()->iterate_groups([this, &out](const std::string &name, StatCountersGroupsInterface &group) {
-        prometheus_serialize_group(out, prefix, name, group, statistics::instance()->getLabelsUnsafe());
-    });
-
     evbuffer *buf = evbuffer_new();
-    evbuffer_add(buf, out.data(), out.size());
+    statistics::instance()->iterate_groups([this, buf](const std::string &name, StatCountersGroupsInterface &group) {
+        prometheus_serialize_group(buf, prefix, name, group, statistics::instance()->getLabelsUnsafe());
+    });
 
     evhttp_send_reply_start(req, HTTP_OK, "OK");
     evhttp_send_reply_chunk(req, buf);

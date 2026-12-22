@@ -1,8 +1,8 @@
 /*
  * Version, description and configuration of codec (amci) modules: AmPlugIn::dumpAudioPlugIns(),
- * core.show.modules (after the other modules) and the module_version metric, amci_configure before module_load. The test
- * modules of unit_tests/amci_modules, loaded here from the build directory, and the core codec
- * module wav (loaded by the tester).
+ * core.show.modules (after the other modules) and the module_version metric, amci_configure
+ * before module_load. The test modules of unit_tests/amci_modules, loaded here from the build
+ * directory, and the core codec module wav (loaded by the tester).
  */
 #include <gtest/gtest.h>
 
@@ -11,8 +11,6 @@
 #include "AmPlugIn.h"
 #include "CoreRpc.h"
 #include "AmStatistics.h"
-#include "AmUtils.h"
-#include "apps/prometheus_exporter/PrometheusFormat.h"
 
 #include <map>
 #include <string>
@@ -160,8 +158,7 @@ TEST(AmciModuleInfo, ModuleVersionMetric)
     CoreRpc::instance().showModules(AmArg(), rpc);
 
     vector<map<string, string>> rows;
-    string                      exported;
-    statistics::instance()->iterate_groups([&](const string &name, StatCountersGroupsInterface &group) {
+    statistics::instance()->iterate_groups([&rows](const string &name, StatCountersGroupsInterface &group) {
         if (name != "module_version")
             return;
         EXPECT_EQ(group.getType(), StatCountersGroupsInterface::Gauge);
@@ -169,7 +166,6 @@ TEST(AmciModuleInfo, ModuleVersionMetric)
             EXPECT_EQ(value, 1u);
             rows.push_back(labels);
         });
-        prometheus_serialize_group(exported, "sems", name, group, {});
     });
 
     ASSERT_EQ(rows.size(), rpc.size());
@@ -180,15 +176,4 @@ TEST(AmciModuleInfo, ModuleVersionMetric)
         EXPECT_EQ(rows[i]["version"], m["version"].asCStr()) << "row " << i;
         EXPECT_EQ(rows[i]["description"], m["description"].asCStr()) << "row " << i;
     }
-
-    /* as prometheus_exporter writes it: a line per module, the labels escaped */
-    string expected = "# TYPE sems_module_version gauge\n"
-                      "# HELP sems_module_version loaded modules, as core.show.modules lists them\n";
-    for (size_t i = 0; i < rpc.size(); i++) {
-        AmArg &m = rpc.get(i);
-        expected += "sems_module_version{description=\"" + escape_prometheus_label(m["description"].asCStr()) +
-                    "\", name=\"" + escape_prometheus_label(m["name"].asCStr()) + "\", version=\"" +
-                    escape_prometheus_label(m["version"].asCStr()) + "\"} 1\n";
-    }
-    EXPECT_EQ(exported, expected);
 }

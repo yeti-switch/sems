@@ -73,6 +73,7 @@ int ParseCommandLine(int argc, char **argv)
 }
 
 #include <event.h>
+#include <event2/thread.h>
 
 int main(int argc, char **argv)
 {
@@ -92,6 +93,13 @@ int main(int argc, char **argv)
 
     if (AmConfig.sip_if_names.find(test_config::instance()->signalling_interface) == AmConfig.sip_if_names.end()) {
         ERROR("interface name %s absent in sems config", test_config::instance()->signalling_interface.c_str());
+        return -1;
+    }
+
+    /* as sems.cpp: before the modules create their event bases (prometheus_exporter's http server),
+       so that their loops can be stopped from another thread on shutdown */
+    if (evthread_use_pthreads() != 0) {
+        ERROR("cannot init thread usage with libevent");
         return -1;
     }
 
