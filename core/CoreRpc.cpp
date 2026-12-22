@@ -271,8 +271,10 @@ void CoreRpc::showInterfaces(const AmArg &args, AmArg &ret)
             am_sinfo["local_ip"]             = sinfo->local_ip;
             am_sinfo["local_port"]           = (int)sinfo->local_port;
             am_sinfo["public_ip"]            = sinfo->public_ip;
-            am_sinfo["domain"]               = sinfo->public_domain;
+            am_sinfo["contact-domain"]       = sinfo->contact_domain;
             am_sinfo["force-contact-domain"] = sinfo->force_contact_domain;
+            am_sinfo["via-domain"]           = sinfo->via_domain;
+            am_sinfo["force-via-domain"]     = sinfo->force_via_domain;
             am_sinfo["announce_port"]        = sinfo->announce_port;
             am_sinfo["static_client_port"]   = (sinfo->sig_sock_opts & trsp_socket::static_client_port) != 0;
             am_sinfo["use_raw_sockets"]      = (sinfo->sig_sock_opts & trsp_socket::use_raw_sockets) != 0;

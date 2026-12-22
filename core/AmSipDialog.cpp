@@ -891,9 +891,13 @@ int AmSipDialog::send_200_ack(unsigned int inv_cseq, const AmMimeBody *body, con
         AmLcConfig::instance().addSignatureHdr(req);
     }
 
+    int send_flags = 0;
+    if (force_via_domain)
+        send_flags |= TR_FLAG_FORCE_VIA_DOMAIN;
+
     sip_target_set *targets_set = new sip_target_set((dns_priority)getResolvePriority());
     int res = SipCtrlInterface::send(req, local_tag, remote_tag.empty() || !next_hop_1st_req ? next_hop : "",
-                                     outbound_interface, 0, targets_set, logger, sensor);
+                                     outbound_interface, send_flags, targets_set, logger, sensor);
 
     if (res)
         return res;

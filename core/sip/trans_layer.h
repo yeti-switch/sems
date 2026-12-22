@@ -79,6 +79,8 @@ class msg_logger;
 #define TR_FLAG_VIA_ALIAS 8
 // don't use aliased connections for this request
 #define TR_FLAG_SKIP_ALIASES 16
+// override related interface/socket option for transaction. see: trsp_socket::get_advertised_via_host()
+#define TR_FLAG_FORCE_VIA_DOMAIN 32
 
 /* Each counter has a method for incrementing to allow changing implementation
  * of the stats class later without touching the code using it. (One possible

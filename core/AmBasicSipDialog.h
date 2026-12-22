@@ -92,6 +92,7 @@ class AmBasicSipDialog : public AmObject {
     string contact_params;       // params in Contact-HF
     string contact_user;         // user in Contact-HF
     bool   force_contact_domain; // use FQDN for Contact. see: IP_info::getHost()
+    bool   force_via_domain;     // use FQDN for Via. see: trsp_socket::get_advertised_via_host()
 
     string scheme; // local scheme(sip or sips)
     string user;   // local user
@@ -280,6 +281,11 @@ class AmBasicSipDialog : public AmObject {
     /** enable FQDN for Contact for dialog.
      *  has no effect if 'force-contact-domain' is set for the related signalling interface */
     void setForceContactDomain(bool new_force_contact_domain) { force_contact_domain = new_force_contact_domain; }
+
+    bool getForceViaDomain() const { return force_via_domain; }
+    /** enable FQDN for Via for dialog.
+     *  has no effect if 'force-via-domain' is set for the related signalling interface/socket */
+    void setForceViaDomain(bool new_force_via_domain) { force_via_domain = new_force_via_domain; }
 
     const string &getUser() const { return user; }
     virtual void  setUser(const string &new_user) { user = new_user; }

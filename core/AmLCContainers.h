@@ -44,12 +44,6 @@ class IP_info {
     /** Used in Contact-HF/Via-HF */
     std::string public_ip;
 
-    /** Used in Contact-HF/Via-HF instead of public_ip if set */
-    std::string public_domain;
-
-    /** force FQDN usage for Contact (public_domain value) */
-    bool force_contact_domain;
-
     bool announce_port;
 
     /** Used ip type socket */
@@ -69,21 +63,6 @@ class IP_info {
     int     tos_byte;
 
     std::string getIP() { return public_ip.empty() ? local_ip : public_ip; }
-
-    std::string getHost() { return public_domain.empty() ? getIP() : public_domain; }
-
-    std::string getContactHost(bool force_contact_domain_external = false)
-    {
-        if (force_contact_domain || force_contact_domain_external) {
-            if (public_domain.empty()) {
-                ERROR("net_if:%s,local_ip:%s: empty public_domain. failover to getIP()", net_if.c_str(),
-                      local_ip.c_str());
-                return getIP();
-            }
-            return public_domain;
-        }
-        return getIP();
-    }
 
     std::string ipTypeToStr() const
     {
@@ -119,6 +98,12 @@ class SIP_info : public IP_info {
 
     trsp_acls acls;
 
+    std::string contact_domain;
+    bool        force_contact_domain;
+
+    std::string via_domain;
+    bool        force_via_domain;
+
     std::string transportToStr() const override
     {
         if (type == SIP_info::TCP) {
@@ -134,6 +119,19 @@ class SIP_info : public IP_info {
         }
 
         return "";
+    }
+
+    std::string getContactHost(bool force_contact_domain_external = false)
+    {
+        if (force_contact_domain || force_contact_domain_external) {
+            if (contact_domain.empty()) {
+                ERROR("net_if:%s,local_ip:%s: empty contact_domain. failover to getIP()", net_if.c_str(),
+                      local_ip.c_str());
+                return getIP();
+            }
+            return contact_domain;
+        }
+        return getIP();
     }
 };
 
@@ -276,6 +274,11 @@ class MEDIA_info : public IP_info {
     MEDIA_type     mtype;
     unsigned short low_port;
     unsigned short high_port;
+
+    /** Used in SDP c= line and ICE candidats hosts */
+    std::string public_domain;
+
+    std::string getHost() { return public_domain.empty() ? getIP() : public_domain; }
 
     std::string transportToStr() const override
     {

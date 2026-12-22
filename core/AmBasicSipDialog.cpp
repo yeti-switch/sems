@@ -68,6 +68,7 @@ const char *AmBasicSipDialog::status2str[AmBasicSipDialog::__max_Status] = { "Di
 AmBasicSipDialog::AmBasicSipDialog(AmBasicSipEventHandler *h)
     : status(Disconnected)
     , force_contact_domain(false)
+    , force_via_domain(false)
     , max_forwards(-1)
     , force_cancel_route_set(AmConfig.force_cancel_route_set)
     , next_hop(AmConfig.next_hop)
@@ -933,6 +934,8 @@ int AmBasicSipDialog::sendRequest(const string &method, const AmMimeBody *body, 
         send_flags |= TR_FLAG_VIA_ALIAS;
     if (skip_conn_aliases)
         send_flags |= TR_FLAG_SKIP_ALIASES;
+    if (force_via_domain)
+        send_flags |= TR_FLAG_FORCE_VIA_DOMAIN;
 
     res = SipCtrlInterface::send(req, local_tag, remote_tag.empty() || !next_hop_1st_req ? next_hop : "",
                                  outbound_interface, send_flags, targets.release(), logger, sensor, timers_override,

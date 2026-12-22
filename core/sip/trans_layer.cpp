@@ -1190,8 +1190,8 @@ static int generate_and_parse_new_msg(sip_msg *msg, sip_msg *&p_msg, unsigned in
 
     // get connected here
 
-    string via(msg->local_socket->get_advertised_host());
-    if (msg->local_socket->get_announce_port() && msg->local_socket->get_actual_port() != 5060)
+    string via(msg->local_socket->get_advertised_via_host(flags & TR_FLAG_FORCE_VIA_DOMAIN));
+    if (msg->local_socket->get_via_announce_port() && msg->local_socket->get_actual_port() != 5060)
         via += ":" + int2str(msg->local_socket->get_actual_port());
 
     cstring trsp = msg->local_socket->get_transport();

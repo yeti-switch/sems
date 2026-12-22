@@ -49,6 +49,8 @@ using std::vector;
 #define sock_transport_addr_mask     0x8
 #define sock_transport_proto_mask    0x7
 
+class SIP_info;
+
 class trsp_socket : public atomic_ref_cnt {
   public:
     enum socket_options {
@@ -111,10 +113,12 @@ class trsp_socket : public atomic_ref_cnt {
 
     // public IP (Via-HF)
     string public_ip;
-    // public domain IP (Via-HF)
-    string public_domain;
+    // advertised via domain (Via-HF)
+    string via_domain;
+    // whether to use via_domain by default without flags from dlg
+    bool force_via_domain;
     // should we add port to Via-HF
-    bool announce_port;
+    bool via_announce_port;
 
     // internal interface number
     unsigned short if_num;
@@ -140,6 +144,8 @@ class trsp_socket : public atomic_ref_cnt {
                 unsigned int sys_if_idx = 0, int sd = 0);
     virtual ~trsp_socket();
 
+    void apply_interface_options(const SIP_info &info);
+
     int set_tos_byte(uint8_t byte);
 
     /**
@@ -159,6 +165,11 @@ class trsp_socket : public atomic_ref_cnt {
     socket_transport get_transport_id() const { return transport; }
 
     int get_transport_proto_id() const;
+
+    /**
+     * Getter for IP address with priority: public_ip > ip
+     */
+    const char *get_advertrised_ip() const;
 
     /**
      * Getter for IP address
@@ -193,25 +204,35 @@ class trsp_socket : public atomic_ref_cnt {
     void set_public_ip(const string &ip);
 
     /**
-     * Setter for public domain address
+     * Setter for public contact domain
      */
-    void set_public_domain(const string &domain);
+    void set_contact_domain(const string &domain);
+
+    /**
+     * Setter for public via domain
+     */
+    void set_via_domain(const string &domain);
+
+    /**
+     * Setter for public via domain
+     */
+    void set_force_via_domain(bool force);
 
     /**
      * Setter for announce port flag
      */
-    void set_announce_port(bool announce);
+    void set_via_announce_port(bool announce);
 
     /**
      * Getter for announce port flag
      */
-    bool get_announce_port() const;
+    bool get_via_announce_port() const;
 
     /**
      * Getter for advertised Host
      * @return either bound IP or public IP or public Domain
      */
-    const char *get_advertised_host() const;
+    const char *get_advertised_via_host(bool force_via_domain_external = false) const;
 
     /**
      *  Getter for the socket descriptor

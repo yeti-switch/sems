@@ -77,6 +77,13 @@ trsp_socket::trsp_socket(unsigned short if_num_, unsigned short proto_idx_, unsi
 
 trsp_socket::~trsp_socket() {}
 
+void trsp_socket::apply_interface_options(const SIP_info &info)
+{
+    via_domain        = info.via_domain;
+    force_via_domain  = info.force_via_domain;
+    via_announce_port = info.announce_port;
+}
+
 int trsp_socket::set_tos_byte(uint8_t byte)
 {
     DBG("trying to set IP_TOS for %d socket buffer to 0x%02x", sd, byte);
@@ -125,6 +132,11 @@ int trsp_socket::get_transport_proto_id() const
     }
 }
 
+const char *trsp_socket::get_advertrised_ip() const
+{
+    return public_ip.empty() ? get_ip() : public_ip.c_str();
+}
+
 const char *trsp_socket::get_ip() const
 {
     return ip.c_str();
@@ -155,30 +167,38 @@ void trsp_socket::set_public_ip(const string &ip)
     public_ip = ip;
 }
 
-void trsp_socket::set_public_domain(const string &domain)
+void trsp_socket::set_via_domain(const string &domain)
 {
-    public_domain = domain;
+    via_domain = domain;
 }
 
-void trsp_socket::set_announce_port(bool announce)
+void trsp_socket::set_force_via_domain(bool force)
 {
-    announce_port = announce;
+    force_via_domain = force;
 }
 
-bool trsp_socket::get_announce_port() const
+void trsp_socket::set_via_announce_port(bool announce)
 {
-    return announce_port;
+    via_announce_port = announce;
 }
 
-const char *trsp_socket::get_advertised_host() const
+bool trsp_socket::get_via_announce_port() const
 {
-    if (!public_domain.empty())
-        return public_domain.data();
+    return via_announce_port;
+}
 
-    if (!public_ip.empty())
-        return public_ip.c_str();
+const char *trsp_socket::get_advertised_via_host(bool force_via_domain_external) const
+{
+    if (force_via_domain || force_via_domain_external) {
+        if (via_domain.empty()) {
+            ERROR("ip:%s,port:%hu,transport:%s empty via_domain. failover to get_ip()", ip.c_str(), port,
+                  trsp_socket::socket_transport2proto_str(transport));
+            return get_advertrised_ip();
+        }
+        return via_domain.c_str();
+    }
 
-    return get_ip();
+    return get_advertrised_ip();
 }
 
 bool trsp_socket::is_opt_set(unsigned int mask) const
