@@ -56,7 +56,9 @@ string serialize(StatCountersGroupsInterface &group, const map<string, string> &
 
 TEST(PrometheusFormat, NoLabels)
 {
-    TestGroup group(StatCountersGroupsInterface::Counter, { { 42, {} } });
+    TestGroup group(StatCountersGroupsInterface::Counter, {
+                                                              { 42, {} }
+    });
     EXPECT_EQ(serialize(group), "# TYPE sems_core_test counter\n"
                                 "sems_core_test 42\n");
 }
@@ -69,7 +71,9 @@ TEST(PrometheusFormat, NoCounters)
 
 TEST(PrometheusFormat, Help)
 {
-    TestGroup group(StatCountersGroupsInterface::Gauge, { { 1, {} } });
+    TestGroup group(StatCountersGroupsInterface::Gauge, {
+                                                            { 1, {} }
+    });
     group.setHelp("test metric");
     EXPECT_EQ(serialize(group), "# TYPE sems_core_test gauge\n"
                                 "# HELP sems_core_test test metric\n"
@@ -79,10 +83,10 @@ TEST(PrometheusFormat, Help)
 TEST(PrometheusFormat, Labels)
 {
     TestGroup group(StatCountersGroupsInterface::Gauge, {
-                                                            { 1, { { "name", "a" }, { "version", "1.0" } } },
-                                                            { 2, { { "name", "b" } } },
-                                                            { 18446744073709551615ull, { { "name", "max" } } },
-                                                        });
+                                                            {                       1, { { "name", "a" }, { "version", "1.0" } } },
+                                                            {                       2,                       { { "name", "b" } } },
+                                                            { 18446744073709551615ull,                     { { "name", "max" } } },
+    });
     EXPECT_EQ(serialize(group), "# TYPE sems_core_test gauge\n"
                                 "sems_core_test{name=\"a\", version=\"1.0\"} 1\n"
                                 "sems_core_test{name=\"b\"} 2\n"
@@ -92,8 +96,15 @@ TEST(PrometheusFormat, Labels)
 /* the common labels (prometheus_exporter 'label' options) first, also on counters without labels */
 TEST(PrometheusFormat, CommonLabels)
 {
-    TestGroup group(StatCountersGroupsInterface::Counter, { { 1, { { "a", "x" } } }, { 2, {} } });
-    EXPECT_EQ(serialize(group, { { "node", "7" }, { "pop", "\"eu\"" } }),
+    TestGroup group(StatCountersGroupsInterface::Counter, {
+                                                              { 1, { { "a", "x" } } },
+                                                              { 2,               {} }
+    });
+    EXPECT_EQ(serialize(group,
+                        {
+                            { "node",      "7" },
+                            {  "pop", "\"eu\"" }
+    }),
               "# TYPE sems_core_test counter\n"
               "sems_core_test{node=\"7\", pop=\"\\\"eu\\\"\", a=\"x\"} 1\n"
               "sems_core_test{node=\"7\", pop=\"\\\"eu\\\"\"} 2\n");
@@ -101,7 +112,9 @@ TEST(PrometheusFormat, CommonLabels)
 
 TEST(PrometheusFormat, EmptyLabelValue)
 {
-    TestGroup group(StatCountersGroupsInterface::Gauge, { { 1, { { "description", "" }, { "name", "jsonrpc" } } } });
+    TestGroup group(StatCountersGroupsInterface::Gauge, {
+                                                            { 1, { { "description", "" }, { "name", "jsonrpc" } } }
+    });
     EXPECT_EQ(serialize(group), "# TYPE sems_core_test gauge\n"
                                 "sems_core_test{description=\"\", name=\"jsonrpc\"} 1\n");
 }
@@ -109,11 +122,12 @@ TEST(PrometheusFormat, EmptyLabelValue)
 /* backslash, double-quote and line feed escaped; the raw value given by the group */
 TEST(PrometheusFormat, LabelValueEscaping)
 {
-    TestGroup group(StatCountersGroupsInterface::Gauge,
-                    { { 1, { { "cn", R"-(CN="ACME \ Co",O=x)-" } } },
-                      { 2, { { "description", "line1\nline2" } } },
-                      { 3, { { "path", "C:\\dir\\" } } },
-                      { 4, { { "plain", "it's\ta 'test'" } } } });
+    TestGroup group(StatCountersGroupsInterface::Gauge, {
+                                                            { 1, { { "cn", R"-(CN="ACME \ Co",O=x)-" } } },
+                                                            { 2,   { { "description", "line1\nline2" } } },
+                                                            { 3,             { { "path", "C:\\dir\\" } } },
+                                                            { 4,       { { "plain", "it's\ta 'test'" } } }
+    });
     EXPECT_EQ(serialize(group), "# TYPE sems_core_test gauge\n"
                                 R"-(sems_core_test{cn="CN=\"ACME \\ Co\",O=x"} 1)-"
                                 "\n"
@@ -138,8 +152,12 @@ TEST(PrometheusFormat, SingleGroup)
 /* output appended to what the buffer already has */
 TEST(PrometheusFormat, Append)
 {
-    TestGroup a(StatCountersGroupsInterface::Counter, { { 1, {} } });
-    TestGroup b(StatCountersGroupsInterface::Gauge, { { 2, {} } });
+    TestGroup a(StatCountersGroupsInterface::Counter, {
+                                                          { 1, {} }
+    });
+    TestGroup b(StatCountersGroupsInterface::Gauge, {
+                                                        { 2, {} }
+    });
     string    out = serialized([&](evbuffer *buf) {
         prometheus_serialize_group(buf, "sems", "a", a, {});
         prometheus_serialize_group(buf, "yeti", "b", b, {});

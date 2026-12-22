@@ -13,5 +13,5 @@
  * first. Label values are escaped (backslash, double-quote, line feed): pass them raw.
  */
 void prometheus_serialize_group(evbuffer *buf, const std::string &prefix, const std::string &name,
-                                StatCountersGroupsInterface                &group,
+                                StatCountersGroupsInterface              &group,
                                 const std::map<std::string, std::string> &common_labels);

@@ -972,7 +972,11 @@ void AmPlugIn::initMetrics()
         .setHelp("loaded modules, as core.show.modules lists them")
         .addFunctionGroupCounter([](StatCounterInterface::iterate_func_type callback) {
             AmPlugIn::instance()->iterateModules([&callback](const string &name, const PluginInfo &info) {
-                callback(1, { { "name", name }, { "version", info.version }, { "description", info.description } });
+                callback(1, {
+                                {        "name",             name },
+                                {     "version",     info.version },
+                                { "description", info.description }
+                });
             });
         });
 }
