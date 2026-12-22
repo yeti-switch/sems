@@ -277,6 +277,8 @@ class AmBasicSipDialog : public AmObject {
     virtual void  setContactUser(const string &new_contact_user) { contact_user = new_contact_user; }
 
     bool getForceContactDomain() const { return force_contact_domain; }
+    /** enable FQDN for Contact for dialog.
+     *  has no effect if 'force-contact-domain' is set for the related signalling interface */
     void setForceContactDomain(bool new_force_contact_domain) { force_contact_domain = new_force_contact_domain; }
 
     const string &getUser() const { return user; }
