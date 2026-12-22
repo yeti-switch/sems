@@ -47,6 +47,9 @@ class IP_info {
     /** Used in Contact-HF/Via-HF instead of public_ip if set */
     std::string public_domain;
 
+    /** force FQDN usage for Contact (public_domain value) */
+    bool force_contact_domain;
+
     bool announce_port;
 
     /** Used ip type socket */
@@ -68,6 +71,19 @@ class IP_info {
     std::string getIP() { return public_ip.empty() ? local_ip : public_ip; }
 
     std::string getHost() { return public_domain.empty() ? getIP() : public_domain; }
+
+    std::string getContactHost(bool force_contact_domain_external = false)
+    {
+        if (force_contact_domain || force_contact_domain_external) {
+            if (public_domain.empty()) {
+                ERROR("net_if:%s,local_ip:%s: empty public_domain. failover to getIP()", net_if.c_str(),
+                      local_ip.c_str());
+                return getIP();
+            }
+            return public_domain;
+        }
+        return getIP();
+    }
 
     std::string ipTypeToStr() const
     {

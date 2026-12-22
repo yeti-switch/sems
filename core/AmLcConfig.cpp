@@ -75,6 +75,7 @@
 #define PARAM_FORCE_TRANSPORT_NAME         "force-contact-transport"
 #define PARAM_PUBLIC_ADDR_NAME             "public-address"
 #define PARAM_PUBLIC_DOMAIN_NAME           "domain"
+#define PARAM_FORCE_CONTACT_DOMAIN         "force-contact-domain"
 #define PARAM_ANNOUNCE_PORT_NAME           "announce-port"
 #define PARAM_CONNECT_TIMEOUT_NAME         "connect-timeout"
 #define PARAM_IDLE_TIMEOUT_NAME            "idle-timeout"
@@ -318,6 +319,7 @@ static cfg_opt_t sip_tcp[] = { CFG_STR(PARAM_ADDRESS_NAME, "", CFGF_NODEFAULT),
                                CFG_STR_LIST(PARAM_CLIENT_PORTS_NAME, 0, CFGF_NONE),
                                CFG_STR(PARAM_PUBLIC_ADDR_NAME, "", CFGF_NONE),
                                CFG_STR(PARAM_PUBLIC_DOMAIN_NAME, "", CFGF_NONE),
+                               CFG_BOOL(PARAM_FORCE_CONTACT_DOMAIN, cfg_false, CFGF_NONE),
                                CFG_BOOL(PARAM_ANNOUNCE_PORT_NAME, cfg_true, CFGF_NONE),
                                CFG_INT(PARAM_DSCP_NAME, 0, CFGF_NONE),
                                CFG_INT(PARAM_CONNECT_TIMEOUT_NAME, 0, CFGT_NONE),
@@ -337,6 +339,7 @@ static cfg_opt_t sip_udp[] = { CFG_STR(PARAM_ADDRESS_NAME, "", CFGF_NODEFAULT),
                                CFG_BOOL(PARAM_FORCE_TRANSPORT_NAME, cfg_true, CFGF_NONE),
                                CFG_STR(PARAM_PUBLIC_ADDR_NAME, "", CFGF_NONE),
                                CFG_STR(PARAM_PUBLIC_DOMAIN_NAME, "", CFGF_NONE),
+                               CFG_BOOL(PARAM_FORCE_CONTACT_DOMAIN, cfg_false, CFGF_NONE),
                                CFG_BOOL(PARAM_ANNOUNCE_PORT_NAME, cfg_true, CFGF_NONE),
                                CFG_INT(PARAM_DSCP_NAME, 0, CFGF_NONE),
                                CFG_SEC(SECTION_OPT_NAME, acl, CFGF_NODEFAULT),
@@ -371,6 +374,7 @@ static cfg_opt_t sip_tls[] = { CFG_STR(PARAM_ADDRESS_NAME, "", CFGF_NODEFAULT),
                                CFG_BOOL(PARAM_FORCE_TRANSPORT_NAME, cfg_true, CFGF_NONE),
                                CFG_STR(PARAM_PUBLIC_ADDR_NAME, "", CFGF_NONE),
                                CFG_STR(PARAM_PUBLIC_DOMAIN_NAME, "", CFGF_NONE),
+                               CFG_BOOL(PARAM_FORCE_CONTACT_DOMAIN, cfg_false, CFGF_NONE),
                                CFG_BOOL(PARAM_ANNOUNCE_PORT_NAME, cfg_true, CFGF_NONE),
                                CFG_INT(PARAM_DSCP_NAME, 0, CFGF_NONE),
                                CFG_INT(PARAM_CONNECT_TIMEOUT_NAME, 0, CFGT_NONE),
@@ -394,6 +398,7 @@ static cfg_opt_t sip_wss[] = { CFG_STR(PARAM_ADDRESS_NAME, "", CFGF_NODEFAULT),
                                CFG_BOOL(PARAM_FORCE_TRANSPORT_NAME, cfg_true, CFGF_NONE),
                                CFG_STR(PARAM_PUBLIC_ADDR_NAME, "", CFGF_NONE),
                                CFG_STR(PARAM_PUBLIC_DOMAIN_NAME, "", CFGF_NONE),
+                               CFG_BOOL(PARAM_FORCE_CONTACT_DOMAIN, cfg_false, CFGF_NONE),
                                CFG_BOOL(PARAM_ANNOUNCE_PORT_NAME, cfg_true, CFGF_NONE),
                                CFG_INT(PARAM_DSCP_NAME, 0, CFGF_NONE),
                                CFG_INT(PARAM_CONNECT_TIMEOUT_NAME, 0, CFGT_NONE),
@@ -418,6 +423,7 @@ static cfg_opt_t sip_ws[] = { CFG_STR(PARAM_ADDRESS_NAME, "", CFGF_NODEFAULT),
                               CFG_STR_LIST(PARAM_CLIENT_PORTS_NAME, 0, CFGF_NONE),
                               CFG_STR(PARAM_PUBLIC_ADDR_NAME, "", CFGF_NONE),
                               CFG_STR(PARAM_PUBLIC_DOMAIN_NAME, "", CFGF_NONE),
+                              CFG_BOOL(PARAM_FORCE_CONTACT_DOMAIN, cfg_false, CFGF_NONE),
                               CFG_BOOL(PARAM_ANNOUNCE_PORT_NAME, cfg_true, CFGF_NONE),
                               CFG_INT(PARAM_DSCP_NAME, 0, CFGF_NONE),
                               CFG_INT(PARAM_CONNECT_TIMEOUT_NAME, 0, CFGT_NONE),
@@ -1795,6 +1801,10 @@ IP_info *AmLcConfig::readInterface(cfg_t *cfg, const std::string &if_name, Addre
         info->public_domain = cfg_getstr(cfg, PARAM_PUBLIC_DOMAIN_NAME);
     }
 
+    // default behavior for media interfaces. will be changed for SIP ifaces later
+    if (!info->public_domain.empty())
+        info->force_contact_domain = true;
+
     info->sig_sock_opts |= cfg_getbool(cfg, PARAM_USE_RAW_NAME) ? trsp_socket::use_raw_sockets : 0;
     info->sig_sock_opts |= cfg_getbool(cfg, PARAM_FORCE_OBD_IF_NAME) ? trsp_socket::force_outbound_if : 0;
     info->sig_sock_opts |= cfg_getbool(cfg, PARAM_FORCE_VIA_PORT_NAME) ? trsp_socket::force_via_address : 0;
@@ -1836,6 +1846,13 @@ IP_info *AmLcConfig::readInterface(cfg_t *cfg, const std::string &if_name, Addre
     // SIP specific opts
     if (sinfo) {
         info->announce_port = cfg_getbool(cfg, PARAM_ANNOUNCE_PORT_NAME);
+
+        info->force_contact_domain = cfg_getbool(cfg, PARAM_FORCE_CONTACT_DOMAIN);
+        if (info->force_contact_domain && info->public_domain.empty()) {
+            ERROR("missed option on interface %s/%s: '%s' is set but '%s' is empty", if_name.c_str(), cfg->name,
+                  PARAM_FORCE_CONTACT_DOMAIN, PARAM_PUBLIC_DOMAIN_NAME);
+            return nullptr;
+        }
 
         if (getMandatoryParameter(cfg, PARAM_PORT_NAME, sinfo->local_port)) {
             return nullptr;

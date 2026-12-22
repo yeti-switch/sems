@@ -89,8 +89,9 @@ class AmBasicSipDialog : public AmObject {
     string remote_tag;
     string first_branch;
 
-    string contact_params; // params in Contact-HF
-    string contact_user;   // user in Contact-HF
+    string contact_params;       // params in Contact-HF
+    string contact_user;         // user in Contact-HF
+    bool   force_contact_domain; // use FQDN for Contact. see: IP_info::getHost()
 
     string scheme; // local scheme(sip or sips)
     string user;   // local user
@@ -275,6 +276,9 @@ class AmBasicSipDialog : public AmObject {
     const string &getContactUser() const { return contact_user; }
     virtual void  setContactUser(const string &new_contact_user) { contact_user = new_contact_user; }
 
+    bool getForceContactDomain() const { return force_contact_domain; }
+    void setForceContactDomain(bool new_force_contact_domain) { force_contact_domain = new_force_contact_domain; }
+
     const string &getUser() const { return user; }
     virtual void  setUser(const string &new_user) { user = new_user; }
 
@@ -299,7 +303,7 @@ class AmBasicSipDialog : public AmObject {
     const string &getRouteSet() const { return route; }
     virtual void  setRouteSet(const string &new_rs) { route = new_rs; }
 
-    bool         GetForceCancelRouteSet() const { return force_cancel_route_set; }
+    bool         getForceCancelRouteSet() const { return force_cancel_route_set; }
     virtual void setForceCancelRouteSet(bool new_force_cancel_route_set)
     {
         force_cancel_route_set = new_force_cancel_route_set;

@@ -67,6 +67,7 @@ const char *AmBasicSipDialog::status2str[AmBasicSipDialog::__max_Status] = { "Di
 
 AmBasicSipDialog::AmBasicSipDialog(AmBasicSipEventHandler *h)
     : status(Disconnected)
+    , force_contact_domain(false)
     , max_forwards(-1)
     , force_cancel_route_set(AmConfig.force_cancel_route_set)
     , next_hop(AmConfig.next_hop)
@@ -180,7 +181,7 @@ string AmBasicSipDialog::getContactUri()
     assert(oproto < (int)AmConfig.sip_ifs[oif].proto_info.size());
 
     const auto pi = AmConfig.sip_ifs[oif].proto_info[oproto];
-    contact_uri += pi->getHost();
+    contact_uri += pi->getContactHost(force_contact_domain);
     if (pi->announce_port) {
         contact_uri += ":" + int2str(pi->local_port);
     }
