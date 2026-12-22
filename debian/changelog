@@ -1,3 +1,15 @@
+sems (1.227.0) stable; urgency=low
+  * prometheus_exporter: escape label values, optimize modules versions metrics export
+  * optional FQDN usage for Contact and Via
+   * 'domain' option is for media interfaces only
+   * add 'via-domain','contact-domain' options for signalling interfaces
+   * change default behavior to ignore via-domain,contact-domain even if they are not empty
+   * add options 'force-contact-domain','force-via-domain' to enforce configured domains usage
+   * allow to specify domains usage enforcing for dialogs
+     * AmBasicSipDialog::setForceContactDomain()
+     * AmBasicSipDialog::setForceViaDomain()
+ -- Michael Furmur <furmur@pm.me>  Wed, 23 Dec 2026 00:32:27 +0200
+
 sems (1.226.2) stable; urgency=low
   * amci
     * add AMCI_CONFIGURE helper to add configure() function for audio plugins
