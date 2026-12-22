@@ -183,7 +183,7 @@ AmArg::AmArg(const long long int &v)
 }
 
 AmArg::AmArg(const bool &v)
-    : _data(v)
+    : _data(!!v)
 {
     INC_AMARGSIZE(sizeof(*this));
 }
