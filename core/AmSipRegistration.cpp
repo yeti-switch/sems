@@ -386,7 +386,7 @@ bool AmSIPRegistration::doRegistration()
             int oproto             = dlg.getOutboundProtoId();
             local_contact.uri_user = info.user;
             const auto &pi         = AmConfig.sip_ifs[static_cast<size_t>(oif)].proto_info[static_cast<size_t>(oproto)];
-            local_contact.uri_host = pi->getIP();
+            local_contact.uri_host = pi->getContactHost(dlg.getForceContactDomain());
             local_contact.uri_port = int2str(pi->local_port);
             local_contact.uri_param = info.contact_uri_params;
             local_contact.params    = info.contact_params;
