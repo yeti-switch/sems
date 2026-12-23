@@ -36,3 +36,13 @@ TEST(Utils, escape_dquoted_already_escaped)
     auto escaped = escape_dquoted(R"-(\"-\\)-");
     ASSERT_EQ(escaped, R"-(\\\"-\\\\)-");
 }
+
+TEST(Utils, join)
+{
+    ASSERT_EQ(join(std::vector{ "q", "w", "e" }, ":"), "q:w:e");
+}
+
+TEST(Utils, join_as)
+{
+    ASSERT_EQ(join_as(std::vector<int>{ 1, 2, 3 }, [](const auto &v) { return int2str(v); }, ":"), "1:2:3");
+}

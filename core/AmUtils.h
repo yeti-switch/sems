@@ -336,6 +336,31 @@ unsigned int get_random();
 /** Explode string by a separator to a vector */
 std::vector<string> explode(const string &s, const string &delim, const bool keep_empty = false);
 
+/** Join container to string using delimiter */
+template <typename T> string join(const T &v, const string_view &delimiter)
+{
+    string out;
+    if (auto i = v.begin(), e = v.end(); i != e) {
+        out.append(*i++);
+        for (; i != e; ++i)
+            out.append(delimiter).append(*i);
+    }
+    return out;
+}
+
+/** Join container to string using delimiter with lambda to convert values */
+template <typename T>
+string join_as(const T &v, std::function<string(const typename T::const_reference v)> fn, const string_view &delimiter)
+{
+    string out;
+    if (auto i = v.begin(), e = v.end(); i != e) {
+        out.append(fn(*i++));
+        for (; i != e; ++i)
+            out.append(delimiter).append(fn(*i));
+    }
+    return out;
+}
+
 /** remove chars in sepSet from beginning and end of str */
 inline std::string trim(std::string const &str, char const *sepSet)
 {
