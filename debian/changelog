@@ -1,3 +1,8 @@
+sems (1.227.1) stable; urgency=low
+  * fix SIGABRT on client socket errors (e.g no TLSv1.2 in signalling interface protocols cfg)
+  * tls/wss: remove Botan::TLS::Client offer_version locking to TLS1.2
+ -- Michael Furmur <furmur@pm.me>  Thu, 24 Dec 2026 19:26:40 +0200
+
 sems (1.227.0) stable; urgency=low
   * prometheus_exporter: escape label values, optimize modules versions metrics export
   * optional FQDN usage for Contact and Via
