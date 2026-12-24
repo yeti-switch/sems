@@ -342,10 +342,10 @@ tls_trsp_socket::~tls_trsp_socket()
 void tls_trsp_socket::init(const sockaddr_storage *sa)
 {
     if (sd == -1) {
-        sockaddr_ssl *sa_ssl = (sockaddr_ssl *)sa;
+        /*sockaddr_ssl *sa_ssl = (sockaddr_ssl *)sa;
         if (sa_ssl->ssl_marker) {
             settings->set_policy_overrides(toString(sa_ssl->sig), toString(sa_ssl->cipher), toString(sa_ssl->mac));
-        }
+        }*/
 
         tls_channel = new Botan::TLS::Client(tls_callbacks, session_manager_tls::instance()->ssm, settings, settings,
                                              rand_gen, Botan::TLS::Server_Information(sni.c_str(), get_peer_port()));

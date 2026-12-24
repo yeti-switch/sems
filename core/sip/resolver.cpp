@@ -1015,9 +1015,9 @@ void sip_target::resolve(const cstring &trsp_str, bool sips_scheme)
 
     if (sips_scheme) {
         sa_ssl->ssl_marker = true;
-        sa_ssl->sig        = sockaddr_ssl::SIG_RSA;
-        sa_ssl->cipher     = sockaddr_ssl::CIPHER_AES128;
-        sa_ssl->mac        = sockaddr_ssl::MAC_SHA1;
+        sa_ssl->sig        = sockaddr_ssl::SIG_UNDEFINED;
+        sa_ssl->cipher     = sockaddr_ssl::CIPHER_UNDEFINED;
+        sa_ssl->mac        = sockaddr_ssl::MAC_UNDEFINED;
     }
 }
 
