@@ -516,29 +516,68 @@ void tls_trsp_socket::tls_session_established(const Botan::TLS::Session_Summary 
     DBG("write event added...");
 }
 
+static void verify_hostname_or_addr_matches(const Botan::X509_Certificate &cert, std::string_view hostname,
+                                            const sockaddr_storage &addr)
+{
+    // DBG("hostname: %s, ip:%s", hostname.data(), get_addr_str(&addr).data());
+
+    if (cert.matches_dns_name(hostname))
+        return;
+
+    if (addr.ss_family == AF_INET6) {
+        const auto             *sa6 = reinterpret_cast<const sockaddr_in6 *>(&addr);
+        std::array<uint8_t, 16> bytes;
+        std::memcpy(bytes.data(), &sa6->sin6_addr, bytes.size());
+        if (cert.matches_ip(Botan::IPv6Address{ bytes }))
+            return;
+    } else { // AF_INET4
+        const auto            *sa = reinterpret_cast<const sockaddr_in *>(&addr);
+        std::array<uint8_t, 4> bytes;
+        std::memcpy(bytes.data(), &sa->sin_addr, bytes.size());
+        if (cert.matches_ip(Botan::IPv4Address{ bytes }))
+            return;
+    }
+
+    throw Botan::TLS::TLS_Exception(Botan::TLS::AlertType::BadCertificateStatusResponse,
+                                    "Verify common name certificate failed");
+}
+
 void tls_trsp_socket::tls_verify_cert_chain(const std::vector<Botan::X509_Certificate>              &cert_chain,
                                             const std::vector<std::optional<Botan::OCSP::Response>> &ocsp_responses,
                                             const std::vector<Botan::Certificate_Store *>           &trusted_roots,
                                             Botan::Usage_Type usage, std::string_view hostname,
                                             const Botan::TLS::Policy &policy)
 {
-    if ((settings->s_client && !settings->s_client->verify_certificate_chain &&
-         !settings->s_client->verify_certificate_cn) ||
+    auto s_client       = settings->s_client;
+    auto role_is_client = s_client ? true : false;
+
+    /*DBG("role:%s, hostname: %s, ip:%s, peer_ip:%s",
+        role_is_client ? "client" : "server",
+        hostname.data(), ip.c_str(), peer_ip.c_str());
+
+    const auto &san = cert_chain[0].subject_alt_name();
+    for(auto &[k,v]: san.contents()) {
+        DBG("san: %s = %s", k.c_str(), v.c_str());
+    }*/
+
+    if ((role_is_client && !s_client->verify_certificate_chain && !s_client->verify_certificate_cn) ||
         (settings->s_server && !settings->s_server->verify_client_certificate))
     {
         return;
     }
 
-    if (settings->s_client && settings->s_client->verify_certificate_cn) {
-        if (settings->s_client->verify_certificate_chain) {
-            if (!cert_chain[0].matches_dns_name(hostname))
-                throw Botan::TLS::TLS_Exception(Botan::TLS::AlertType::BadCertificateStatusResponse,
-                                                "Verify common name certificate failed");
-        } else
-            Botan::TLS::Callbacks::tls_verify_cert_chain(cert_chain, ocsp_responses, trusted_roots, usage, "", policy);
-    } else
+    if (role_is_client) {
+        /*DBG("if (role_is_client) {. verify_certificate_cn:%d, verify_certificate_chain:%d",
+            settings->s_client->verify_certificate_cn,settings->s_client->verify_certificate_chain);*/
+
+        if (settings->s_client->verify_certificate_cn)
+            verify_hostname_or_addr_matches(cert_chain[0], hostname, peer_addr);
+        if (settings->s_client->verify_certificate_chain)
+            Botan::TLS::Callbacks::tls_verify_cert_chain(cert_chain, ocsp_responses, trusted_roots, usage, {}, policy);
+    } else {
         Botan::TLS::Callbacks::tls_verify_cert_chain(cert_chain, ocsp_responses, trusted_roots, usage, hostname,
                                                      policy);
+    }
 }
 
 void tls_trsp_socket::tls_examine_extensions(const Botan::TLS::Extensions &extn, Botan::TLS::Connection_Side which_side,
