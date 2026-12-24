@@ -667,7 +667,8 @@ tls_server_socket::tls_statistics::tls_statistics(trsp_socket::socket_transport 
 void tls_server_socket::tls_statistics::changeCountConnection(bool remove, tcp_base_trsp *socket)
 {
     tls_trsp_socket *tls_socket = dynamic_cast<tls_trsp_socket *>(socket);
-    assert(tls_socket);
+    if (!tls_socket)
+        return;
 
     if (!tls_socket->is_tls_connected()) {
         tcp_server_socket::tcp_statistics::changeCountConnection(remove, socket);

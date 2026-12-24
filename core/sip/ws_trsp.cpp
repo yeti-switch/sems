@@ -675,7 +675,9 @@ ws_server_socket::ws_statistics::ws_statistics(trsp_socket::socket_transport tra
 void ws_server_socket::ws_statistics::changeCountConnection(bool remove, tcp_base_trsp *socket)
 {
     ws_trsp_socket *ws_socket = dynamic_cast<ws_trsp_socket *>(socket);
-    assert(ws_socket);
+    if (!ws_socket)
+        return;
+
     if (remove && ws_socket->is_ws_connected()) {
         decWsConnectedConnectionsCount(ws_socket);
     } else {
@@ -823,7 +825,9 @@ wss_server_socket::wss_statistics::wss_statistics(trsp_socket::socket_transport 
 void wss_server_socket::wss_statistics::changeCountConnection(bool remove, tcp_base_trsp *socket)
 {
     wss_trsp_socket *wss_socket = dynamic_cast<wss_trsp_socket *>(socket);
-    assert(wss_socket);
+    if (!wss_socket)
+        return;
+
     if (remove && wss_socket->is_ws_connected()) {
         decWssConnectedConnectionsCount(socket);
     } else
