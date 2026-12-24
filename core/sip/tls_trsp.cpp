@@ -348,7 +348,8 @@ void tls_trsp_socket::init(const sockaddr_storage *sa)
         }*/
 
         tls_channel = new Botan::TLS::Client(tls_callbacks, session_manager_tls::instance()->ssm, settings, settings,
-                                             rand_gen, Botan::TLS::Server_Information(sni.c_str(), get_peer_port()));
+                                             rand_gen, Botan::TLS::Server_Information(sni.c_str(), get_peer_port()),
+                                             settings->latest_supported_version(false));
     } else {
         tls_channel = new Botan::TLS::Server(tls_callbacks, session_manager_tls::instance()->ssm, settings, settings,
                                              rand_gen, false);
