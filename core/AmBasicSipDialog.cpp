@@ -157,6 +157,16 @@ const char *AmBasicSipDialog::getStatusStr()
     return getStatusStr(status);
 }
 
+void AmBasicSipDialog::setRemoteUri(const string &new_remote_uri)
+{
+    remote_uri = new_remote_uri;
+
+    const char *c          = remote_uri.c_str();
+    auto        uri_scheme = parse_uri_scheme(c, remote_uri.length());
+    if (sip_uri::SIPS == uri_scheme)
+        scheme = "sips";
+}
+
 string AmBasicSipDialog::getContactHdr()
 {
     string contact_hdr = SIP_HDR_COLSP(SIP_HDR_CONTACT) "<";

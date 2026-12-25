@@ -297,7 +297,7 @@ class AmBasicSipDialog : public AmObject {
     virtual void  setLocalUri(const string &new_local_uri) { local_uri = new_local_uri; }
 
     const string &getRemoteUri() const { return remote_uri; }
-    virtual void  setRemoteUri(const string &new_remote_uri) { remote_uri = new_remote_uri; }
+    virtual void  setRemoteUri(const string &new_remote_uri);
 
     const string &getLocalParty() const { return local_party; }
     virtual void  setLocalParty(const string &new_local_party) { local_party = new_local_party; }
