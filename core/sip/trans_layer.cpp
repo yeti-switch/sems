@@ -237,7 +237,7 @@ static int patch_contact_transport(sip_header *contact, const cstring &trsp, str
             }
         }
 
-        if (!found_trsp) {
+        if (!found_trsp && !(sip_uri::SIPS == na.uri.scheme)) {
             // copy everything from last marker until end of addr
             n_contact.append(marker, na.addr.s + na.addr.len - marker);
             // copy new param + value
