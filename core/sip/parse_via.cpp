@@ -633,6 +633,15 @@ cstring transport_str(int transport_id)
     return "";
 }
 
+bool is_secure_transport(unsigned int transport_id)
+{
+    switch (transport_id) {
+    case sip_transport::TLS:
+    case sip_transport::WSS: return true;
+    default:                 return false;
+    }
+}
+
 /** EMACS **
  * Local variables:
  * mode: c++
