@@ -7,9 +7,9 @@
 
 #include "sip/parse_common.h"
 #include "sip/parse_route.h"
-#include "sip/parse_uri.h"
 #include "sip/parse_via.h"
 #include "sip/parse_next_hop.h"
+#include "sip/parse_nameaddr.h"
 #include "sip/msg_logger.h"
 #include "sip/sip_parser.h"
 
@@ -129,9 +129,9 @@ void AmBasicSipDialog::setRemoteUri(const string &new_remote_uri)
 {
     remote_uri = new_remote_uri;
 
-    const char *c          = remote_uri.c_str();
-    auto        uri_scheme = parse_uri_scheme(c, remote_uri.length());
-    if (sip_uri::SIPS == uri_scheme)
+    const char *c     = remote_uri.c_str();
+    remote_uri_scheme = parse_uri_scheme(c, remote_uri.length());
+    if (sip_uri::SIPS == remote_uri_scheme)
         scheme = "sips";
 }
 
@@ -220,6 +220,17 @@ void AmBasicSipDialog::setOutboundProtoId(int proto_id)
     outbound_proto_id = proto_id;
 }
 
+static inline void enforce_secure_transport(SIP_info::SIP_type &transport_type)
+{
+    switch (transport_type) {
+    case SIP_info::UNDEFINED:
+    case SIP_info::UDP:
+    case SIP_info::TCP:       transport_type = SIP_info::TLS; break;
+    case SIP_info::WS:        transport_type = SIP_info::WSS; break;
+    default:                  break;
+    }
+}
+
 /**
  * Computes, set and return the outbound interface
  * based on remote_uri, next_hop_ip, outbound_proxy, route.
@@ -280,6 +291,9 @@ int AmBasicSipDialog::getOutboundIf()
         if (d_uri.trsp)
             transport_type = SIP_info::cstring2TransportType(d_uri.trsp->value);
     }
+
+    if (sip_uri::SIPS == d_uri.scheme)
+        enforce_secure_transport(transport_type);
 
     if (resolve_sip_uri(d_uri, remote_ip, static_cast<dns_priority>(resolve_priority)) < 0) {
         ERROR("Could not resolve URI host '%.*s' (local_tag='%s')", d_uri.host.len, d_uri.host.s, local_tag.c_str());
@@ -443,6 +457,40 @@ bool AmBasicSipDialog::onRxReqSanity(const AmSipRequest &req)
 
     r_cseq   = req.cseq;
     r_cseq_i = true;
+
+    bool ruri_is_secure = false;
+    {
+        sip_uri parsed_ruri;
+        if (0 == parse_uri(&parsed_ruri, req.r_uri.data(), req.r_uri.length()))
+            ruri_is_secure = parsed_ruri.is_secure();
+    }
+
+    // check that request with sips R-URI arrived via secure transport
+    if (ruri_is_secure && !is_secure_transport(req.transport_id)) {
+        DBG("sips RURI over insecure transport. reject request. method:%s, call-id:%s", req.contact.c_str(),
+            req.method.c_str(), callid.c_str());
+
+        reply_error(req, 400, SIP_REPLY_BAD_REQUEST, {}, logger);
+
+        return false;
+    }
+
+    // check Contact for security downgrade
+    if ((req.method == SIP_METH_INVITE || req.method == SIP_METH_UPDATE) && !req.contact.empty() && ruri_is_secure) {
+        sip_nameaddr na;
+
+        const char *c = req.contact.data();
+        if (0 == parse_nameaddr_uri(&na, &c, req.contact.length())) {
+            if (!na.uri.is_secure()) {
+                DBG("Contact:'%s' downgrades transport security. reject request. method:%s, call-id:%s",
+                    req.contact.c_str(), req.method.c_str(), callid.c_str());
+
+                reply_error(req, 400, SIP_REPLY_BAD_REQUEST, {}, logger);
+
+                return false;
+            }
+        }
+    }
 
     return true;
 }
@@ -654,15 +702,28 @@ void AmBasicSipDialog::updateDialogTarget(const AmSipReply &reply)
            (reply.cseq_method == SIP_METH_NOTIFY))) ||
          (reply.cseq_method == SIP_METH_SUBSCRIBE)))
     {
-
-        setRemoteUri(reply.to_uri);
         if (!getNextHop().empty()) {
             string nh = reply.remote_ip + ":" + int2str(reply.remote_port) + "/" + reply.trsp;
-            setNextHop(nh);
+            setNextHop(std::move(nh));
         }
 
-        string ua = getHeader(reply.hdrs, "Server");
-        setRemoteUA(ua);
+        setRemoteUA(getHeader(reply.hdrs, "Server"));
+
+        // check for transport security downgrade
+        if (sip_uri::SIPS == remote_uri_scheme) {
+            sip_nameaddr na;
+            const char  *c = reply.to_uri.data();
+            if (0 == parse_nameaddr_uri(&na, &c, reply.to_uri.length())) {
+                if (!na.uri.is_secure()) {
+                    DBG("reply Contact:'%s' downgrades transport security. ignore dialog target refresh. code:%d, "
+                        "method:%s, call-id:%s",
+                        reply.to_uri.c_str(), reply.code, reply.cseq_method.c_str(), callid.c_str());
+                    return; // skip setRemoteUri()
+                }
+            }
+        }
+
+        setRemoteUri(reply.to_uri);
     }
 }
 

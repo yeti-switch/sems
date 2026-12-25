@@ -37,6 +37,7 @@
 using std::string;
 
 #include <sip/sip_timers.h>
+#include <sip/parse_uri.h>
 
 // flags which may be used when sending request/reply
 #define SIP_FLAGS_VERBATIM                                                                                             \
@@ -77,7 +78,8 @@ class AmBasicSipDialog : public AmObject {
     enum Status { Disconnected = 0, Trying, Proceeding, Cancelling, Early, Connected, Disconnecting, __max_Status };
 
   private:
-    static const char *status2str[__max_Status];
+    static const char  *status2str[__max_Status];
+    sip_uri::uri_scheme remote_uri_scheme = sip_uri::UNKNOWN;
 
   protected:
     Status status;
