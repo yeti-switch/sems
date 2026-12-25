@@ -56,6 +56,8 @@ struct sip_uri {
 
     sip_uri();
     ~sip_uri();
+
+    bool is_secure();
 };
 
 sip_uri::uri_scheme     parse_uri_scheme(const char *&c, int len);

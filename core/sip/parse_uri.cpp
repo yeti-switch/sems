@@ -31,6 +31,7 @@
 #include "parse_common.h"
 #include "parse_uri.h"
 #include "log.h"
+#include "AmLCContainers.h"
 
 sip_uri::sip_uri()
     : scheme(UNKNOWN)
@@ -56,6 +57,22 @@ sip_uri::~sip_uri()
     }
 }
 
+bool sip_uri::is_secure()
+{
+    if (scheme == sip_uri::SIPS)
+        return true;
+
+    if (trsp) {
+        auto transport_type = SIP_info::cstring2TransportType(trsp->value);
+        switch (transport_type) {
+        case SIP_info::TLS:
+        case SIP_info::WSS: return true;
+        default:            break;
+        }
+    }
+
+    return false;
+}
 
 static int parse_sip_uri(sip_uri *uri, const char *beg, int len, bool no_default_port)
 {
