@@ -29,38 +29,6 @@ static AddressType str2addrtype(const std::string &s)
     return AT_NONE;
 }
 
-static bool icase_char_cmp(char a, char b)
-{
-    return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-}
-
-static SIP_info::SIP_type str2transport(cstring &s)
-{
-#define cmp_cond(trsp) std::ranges::equal(sv, trsp, icase_char_cmp)
-
-    static string_view udp("udp");
-    static string_view tcp("tcp");
-    static string_view tls("tls");
-    static string_view ws("ws");
-    static string_view wss("wss");
-
-    DBG("str2transport(cstring &s [%.*s])", s.len, s.s);
-    string_view sv{ s.s, s.len };
-
-    if (cmp_cond(udp))
-        return SIP_info::UDP;
-    else if (cmp_cond(tcp))
-        return SIP_info::TCP;
-    else if (cmp_cond(tls))
-        return SIP_info::TLS;
-    else if (cmp_cond(wss))
-        return SIP_info::WSS;
-    else if (cmp_cond(ws))
-        return SIP_info::WS;
-    return SIP_info::UNDEFINED;
-#undef cmp_cond
-}
-
 const char *AmBasicSipDialog::status2str[AmBasicSipDialog::__max_Status] = { "Disconnected", "Trying", "Proceeding",
                                                                              "Cancelling",   "Early",  "Connected",
                                                                              "Disconnecting" };
@@ -280,7 +248,7 @@ int AmBasicSipDialog::getOutboundIf()
 
     if (!next_hop.empty() && !parse_next_hop(stl2cstr(next_hop), ip_list) && !ip_list.empty()) {
         d_uri.host     = ip_list.front().host;
-        transport_type = str2transport(ip_list.front().trsp);
+        transport_type = SIP_info::cstring2TransportType(ip_list.front().trsp);
     } else if (!outbound_proxy.empty() && (remote_tag.empty() || force_outbound_proxy)) {
         dest_uri = outbound_proxy;
     } else if (!route.empty()) {
@@ -293,7 +261,7 @@ int AmBasicSipDialog::getOutboundIf()
         }
         d_uri.host = route_uri->host;
         if (route_uri->trsp)
-            transport_type = str2transport(route_uri->trsp->value);
+            transport_type = SIP_info::cstring2TransportType(route_uri->trsp->value);
     } else {
         dest_uri = remote_uri;
     }
@@ -310,7 +278,7 @@ int AmBasicSipDialog::getOutboundIf()
         }
         // dest_ip = c2stlstr(d_uri.host);
         if (d_uri.trsp)
-            transport_type = str2transport(d_uri.trsp->value);
+            transport_type = SIP_info::cstring2TransportType(d_uri.trsp->value);
     }
 
     if (resolve_sip_uri(d_uri, remote_ip, static_cast<dns_priority>(resolve_priority)) < 0) {

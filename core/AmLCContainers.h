@@ -23,6 +23,11 @@ extern "C" {
 }
 #endif /*WITH_ZRTP*/
 
+static bool icase_char_cmp(char a, char b)
+{
+    return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+}
+
 class IP_info {
   public:
     IP_info()
@@ -119,6 +124,34 @@ class SIP_info : public IP_info {
         }
 
         return "";
+    }
+
+    static SIP_type cstring2TransportType(const cstring &s)
+    {
+#define cmp_cond(trsp) std::ranges::equal(sv, trsp, icase_char_cmp)
+
+        static string_view udp("udp");
+        static string_view tcp("tcp");
+        static string_view tls("tls");
+        static string_view ws("ws");
+        static string_view wss("wss");
+
+        DBG("str2transport(cstring &s [%.*s])", s.len, s.s);
+        string_view sv{ s.s, s.len };
+
+        if (cmp_cond(udp))
+            return SIP_info::UDP;
+        else if (cmp_cond(tcp))
+            return SIP_info::TCP;
+        else if (cmp_cond(tls))
+            return SIP_info::TLS;
+        else if (cmp_cond(wss))
+            return SIP_info::WSS;
+        else if (cmp_cond(ws))
+            return SIP_info::WS;
+        return SIP_info::UNDEFINED;
+
+#undef cmp_cond
     }
 
     std::string getContactHost(bool force_contact_domain_external = false)
