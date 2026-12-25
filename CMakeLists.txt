@@ -380,18 +380,19 @@ ENDIF()
 #SET_DIRECTORY_PROPERTIES(ADDITIONAL_MAKE_CLEAN_FILES *~)
 
 add_custom_target(install-dev
-    install -d /usr/include/sems
-    COMMAND install -v -D core/libsems.pc /usr/lib/pkgconfig/
-    COMMAND install -v -D -t /usr/share/cmake/sems ${CMAKE_SOURCE_DIR}/core/cmake/*.txt ${CMAKE_SOURCE_DIR}/core/cmake/FindSEMS.cmake
-    COMMAND install -v -D -t /usr/include/sems ${CMAKE_SOURCE_DIR}/core/*.cc ${CMAKE_SOURCE_DIR}/core/*.h ${CMAKE_BINARY_DIR}/core/sems.h
-    COMMAND install -v -D -t /usr/include/sems/rtcp ${CMAKE_SOURCE_DIR}/core/rtcp/*.h
-    COMMAND install -v -D -t /usr/include/sems/ampi ${CMAKE_SOURCE_DIR}/core/ampi/*.h
-    COMMAND install -v -D -t /usr/include/sems/amci ${CMAKE_SOURCE_DIR}/core/amci/*.h
-    COMMAND install -v -D -t /usr/include/sems/rtp ${CMAKE_SOURCE_DIR}/core/rtp/*.h
-    COMMAND install -v -D -t /usr/include/sems/compat ${CMAKE_SOURCE_DIR}/core/compat/*.c ${CMAKE_SOURCE_DIR}/core/compat/*.h
-    COMMAND install -v -D -t /usr/include/sems/sip ${CMAKE_SOURCE_DIR}/core/sip/*.h
-    COMMAND install -v -D -t /usr/include/sems/resample ${CMAKE_SOURCE_DIR}/core/resample/*.h
-    COMMAND install -v -D -t /usr/include/sems/unit_tests ${CMAKE_SOURCE_DIR}/unit_tests/*.h
-    COMMAND install -v -D -t /usr/include/sems/apps/redis/unit_tests ${CMAKE_SOURCE_DIR}/apps/redis/unit_tests/*.h
-    COMMAND install -v -D -t /usr/include/sems/media ${CMAKE_SOURCE_DIR}/core/media/*.h
+    COMMAND install -d $$DESTDIR/usr/include/sems
+    COMMAND install -d $$DESTDIR/usr/lib/pkgconfig/
+    COMMAND install -v -D core/libsems.pc $$DESTDIR/usr/lib/pkgconfig/
+    COMMAND install -v -D -t $$DESTDIR/usr/share/cmake/sems ${CMAKE_SOURCE_DIR}/core/cmake/*.txt ${CMAKE_SOURCE_DIR}/core/cmake/FindSEMS.cmake
+    COMMAND install -v -D -t $$DESTDIR/usr/include/sems ${CMAKE_SOURCE_DIR}/core/*.cc ${CMAKE_SOURCE_DIR}/core/*.h ${CMAKE_BINARY_DIR}/core/sems.h
+    COMMAND install -v -D -t $$DESTDIR/usr/include/sems/rtcp ${CMAKE_SOURCE_DIR}/core/rtcp/*.h
+    COMMAND install -v -D -t $$DESTDIR/usr/include/sems/ampi ${CMAKE_SOURCE_DIR}/core/ampi/*.h
+    COMMAND install -v -D -t $$DESTDIR/usr/include/sems/amci ${CMAKE_SOURCE_DIR}/core/amci/*.h
+    COMMAND install -v -D -t $$DESTDIR/usr/include/sems/rtp ${CMAKE_SOURCE_DIR}/core/rtp/*.h
+    COMMAND install -v -D -t $$DESTDIR/usr/include/sems/compat ${CMAKE_SOURCE_DIR}/core/compat/*.c ${CMAKE_SOURCE_DIR}/core/compat/*.h
+    COMMAND install -v -D -t $$DESTDIR/usr/include/sems/sip ${CMAKE_SOURCE_DIR}/core/sip/*.h
+    COMMAND install -v -D -t $$DESTDIR/usr/include/sems/resample ${CMAKE_SOURCE_DIR}/core/resample/*.h
+    COMMAND install -v -D -t $$DESTDIR/usr/include/sems/unit_tests ${CMAKE_SOURCE_DIR}/unit_tests/*.h
+    COMMAND install -v -D -t $$DESTDIR/usr/include/sems/apps/redis/unit_tests ${CMAKE_SOURCE_DIR}/apps/redis/unit_tests/*.h
+    COMMAND install -v -D -t $$DESTDIR/usr/include/sems/media ${CMAKE_SOURCE_DIR}/core/media/*.h
 )
