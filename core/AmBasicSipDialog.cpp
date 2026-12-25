@@ -127,13 +127,11 @@ const char *AmBasicSipDialog::getStatusStr()
 
 void AmBasicSipDialog::setRemoteUri(const string &new_remote_uri)
 {
-    remote_uri = new_remote_uri;
-
+    remote_uri        = new_remote_uri;
     const char *c     = remote_uri.c_str();
     remote_uri_scheme = parse_uri_scheme(c, remote_uri.length());
-    if (sip_uri::SIPS == remote_uri_scheme)
-        scheme = "sips";
 }
+
 
 string AmBasicSipDialog::getContactHdr()
 {
@@ -144,6 +142,14 @@ string AmBasicSipDialog::getContactHdr()
 
 string AmBasicSipDialog::getContactUri()
 {
+    int oif    = getOutboundIf();
+    int oproto = getOutboundProtoId();
+    assert(oif >= 0);
+    assert(oif < (int)AmConfig.sip_ifs.size());
+    assert(oproto < (int)AmConfig.sip_ifs[oif].proto_info.size());
+
+    const auto pi = AmConfig.sip_ifs[oif].proto_info[oproto];
+
     string contact_uri = "sip:";
     if (!scheme.empty()) {
         contact_uri = scheme;
@@ -153,13 +159,6 @@ string AmBasicSipDialog::getContactUri()
     if (!contact_user.empty())
         contact_uri += contact_user + "@";
 
-    int oif    = getOutboundIf();
-    int oproto = getOutboundProtoId();
-    assert(oif >= 0);
-    assert(oif < (int)AmConfig.sip_ifs.size());
-    assert(oproto < (int)AmConfig.sip_ifs[oif].proto_info.size());
-
-    const auto pi = AmConfig.sip_ifs[oif].proto_info[oproto];
     contact_uri += pi->getContactHost(force_contact_domain);
     if (pi->announce_port) {
         contact_uri += ":" + int2str(pi->local_port);
@@ -292,8 +291,10 @@ int AmBasicSipDialog::getOutboundIf()
             transport_type = SIP_info::cstring2TransportType(d_uri.trsp->value);
     }
 
-    if (sip_uri::SIPS == d_uri.scheme)
+    if (sip_uri::SIPS == d_uri.scheme) {
         enforce_secure_transport(transport_type);
+        scheme = "sips";
+    }
 
     if (resolve_sip_uri(d_uri, remote_ip, static_cast<dns_priority>(resolve_priority)) < 0) {
         ERROR("Could not resolve URI host '%.*s' (local_tag='%s')", d_uri.host.len, d_uri.host.s, local_tag.c_str());
