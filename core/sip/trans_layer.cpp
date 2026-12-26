@@ -309,7 +309,9 @@ int _trans_layer::send_reply(sip_msg *msg, const trans_ticket *tt, const cstring
     // patch Contact-HF
     vector<string> contact_buf;
     trsp_socket   *local_socket = req->local_socket;
-    if (!local_socket->is_opt_set(trsp_socket::no_transport_in_contact)) {
+    if (!(local_socket->is_opt_set(trsp_socket::no_transport_in_contact) ||
+          sip_request::REGISTER == req->u.request->method)) // skip contact patching for REGISTER replies
+    {
         cstring trsp(local_socket->get_transport());
 
         contact_buf.resize(msg->contacts.size());
